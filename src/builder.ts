@@ -1,0 +1,500 @@
+/**
+ * Album builder: add photos, make thumbnails and previews, then encrypt the
+ * whole album into one file, pay once and upload it, and show the share link.
+ */
+import {
+  createManualPaymentProvider,
+  getBrowserCapabilities,
+  UploadError,
+  type ManualPaymentRequest,
+  type ProgressEvent,
+  type PublicFile,
+  type UploadRecovery,
+  type UploadResult,
+} from "@withautonomi/ant-browser-sdk";
+import { buildAlbumFile, HEADER_BYTES, linkFragment, planPayment, type PhotoInput, type PaymentPlan } from "./lib/album";
+import { toBase64Url } from "./lib/bytes";
+import { describeError, getClient } from "./lib/client";
+import { importAlbumKey, newAlbumKey, SEGMENT_OVERHEAD } from "./lib/crypto";
+import { readExif, stripGps, type ExifInfo } from "./lib/exif";
+import { formatAnt, formatBytes } from "./lib/format";
+import { renderVersions } from "./lib/images";
+import { readProgress } from "./lib/progress";
+import { loadAlbums, saveAlbum, type SavedAlbum } from "./lib/saved";
+import { $, applyState, bindCopy, setText } from "./lib/ui";
+
+type WalletModule = typeof import("./lib/wallet");
+let wallet: WalletModule | undefined;
+const loadWallet = async (): Promise<WalletModule> => (wallet ??= await import("./lib/wallet"));
+
+interface Photo {
+  id: number;
+  file: File;
+  exif: ExifInfo;
+  width: number;
+  height: number;
+  thumb: Blob;
+  preview: Blob;
+  thumbUrl: string;
+  /** Sort key: date taken, else the file's modified time, as "YYYY-MM-DDTHH:MM:SS". */
+  when: string;
+}
+
+const root = $("b");
+const titleInput = $<HTMLInputElement>("b-title");
+const originalsBox = $<HTMLInputElement>("b-originals");
+const stripBox = $<HTMLInputElement>("b-strip");
+const payBtn = $<HTMLButtonElement>("b-pay");
+const problem = $("b-problem");
+
+const photos: Photo[] = [];
+let nextId = 0;
+const queue: File[] = [];
+let processing = false;
+const skipped: string[] = [];
+
+// ------------------------------------------------------------------ adding photos
+
+const isJpeg = (f: File) => f.type === "image/jpeg" || /\.jpe?g$/i.test(f.name);
+const isPng = (f: File) => f.type === "image/png" || /\.png$/i.test(f.name);
+
+function addFiles(files: Iterable<File>): void {
+  for (const f of files) {
+    if (isJpeg(f) || isPng(f)) queue.push(f);
+    else skipped.push(/\.hei[cf]$/i.test(f.name) ? `${f.name} (HEIC isn't supported yet)` : f.name);
+  }
+  showSkipped();
+  void processQueue();
+}
+
+$<HTMLInputElement>("b-files").addEventListener("change", (e) => {
+  const input = e.target as HTMLInputElement;
+  addFiles(Array.from(input.files ?? []));
+  input.value = "";
+});
+
+const drop = $("b-drop");
+drop.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  drop.classList.add("is-over");
+});
+drop.addEventListener("dragleave", () => drop.classList.remove("is-over"));
+drop.addEventListener("drop", (e) => {
+  e.preventDefault();
+  drop.classList.remove("is-over");
+  addFiles(Array.from(e.dataTransfer?.files ?? []));
+});
+
+async function processQueue(): Promise<void> {
+  if (processing) return;
+  processing = true;
+  const working = $("b-working");
+  let done = 0;
+  try {
+    while (queue.length) {
+      const file = queue.shift()!;
+      working.hidden = false;
+      setText(working, `Preparing ${file.name} (${++done} of ${done + queue.length})…`);
+      try {
+        const exif = isJpeg(file) ? readExif(new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer())) : { gps: false };
+        const r = await renderVersions(file);
+        photos.push({
+          id: nextId++,
+          file,
+          exif,
+          width: r.width,
+          height: r.height,
+          thumb: r.thumb,
+          preview: r.preview,
+          thumbUrl: URL.createObjectURL(r.thumb),
+          when: (exif.taken ?? new Date(file.lastModified).toISOString()).slice(0, 19),
+        });
+        photos.sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : a.id - b.id));
+        render();
+      } catch (err) {
+        skipped.push(`${file.name} (couldn't read it: ${err instanceof Error ? err.message : String(err)})`);
+        showSkipped();
+      }
+    }
+  } finally {
+    processing = false;
+    working.hidden = true;
+    render();
+  }
+}
+
+function showSkipped(): void {
+  const el = $("b-skipped");
+  el.hidden = skipped.length === 0;
+  setText(el, skipped.length ? `Skipped: ${skipped.join(", ")}.` : "");
+}
+
+// ------------------------------------------------------------------ grid and totals
+
+function shortDate(when: string): string {
+  const d = new Date(when);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+function render(): void {
+  const grid = $("b-grid");
+  grid.replaceChildren(
+    ...photos.map((p) => {
+      const li = document.createElement("li");
+      const img = document.createElement("img");
+      img.src = p.thumbUrl;
+      img.alt = p.file.name;
+      img.loading = "lazy";
+      const caption = document.createElement("span");
+      caption.className = "caption";
+      caption.textContent = `${shortDate(p.when)}${p.exif.taken ? "" : " (file date)"}`;
+      li.append(img, caption);
+      if (p.exif.gps) {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = originalsBox.checked && !stripBox.checked ? "Has location" : "Location removed";
+        badge.title = "This photo records where it was taken.";
+        li.append(badge);
+      }
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "remove";
+      remove.textContent = "×";
+      remove.title = `Remove ${p.file.name}`;
+      remove.setAttribute("aria-label", `Remove ${p.file.name}`);
+      remove.onclick = () => {
+        URL.revokeObjectURL(p.thumbUrl);
+        photos.splice(photos.indexOf(p), 1);
+        render();
+      };
+      li.append(remove);
+      return li;
+    }),
+  );
+  renderTotals();
+}
+
+/** Bytes of the album file for the current photos and options (the index is estimated). */
+function albumBytes(): { thumbs: number; previews: number; originals: number; total: number } {
+  const seg = (n: number) => n + SEGMENT_OVERHEAD;
+  const thumbs = photos.reduce((s, p) => s + seg(p.thumb.size), 0);
+  const previews = photos.reduce((s, p) => s + seg(p.preview.size), 0);
+  const originals = originalsBox.checked ? photos.reduce((s, p) => s + seg(p.file.size), 0) : 0;
+  const index = SEGMENT_OVERHEAD + 120 + photos.reduce((s, p) => s + 160 + p.file.name.length, 0);
+  return { thumbs, previews, originals, total: HEADER_BYTES + index + thumbs + previews + originals };
+}
+
+function renderTotals(): void {
+  $("b-summary").hidden = photos.length === 0;
+  if (!photos.length) return;
+  const sizes = albumBytes();
+  const plan = planPayment(sizes.total);
+  const rows: [string, string][] = [
+    ["Photos", String(photos.length)],
+    ["Thumbnails", formatBytes(sizes.thumbs)],
+    ["Previews", formatBytes(sizes.previews)],
+    ["Originals", originalsBox.checked ? formatBytes(sizes.originals) : "Not included"],
+    ["Album file", formatBytes(sizes.total)],
+  ];
+  $("b-totals").replaceChildren(
+    ...rows.map(([k, v]) => {
+      const tr = document.createElement("tr");
+      const th = document.createElement("th");
+      const td = document.createElement("td");
+      th.textContent = k;
+      td.textContent = v;
+      tr.append(th, td);
+      return tr;
+    }),
+  );
+  setText($("b-plan"), planText(plan));
+  stripBox.disabled = !originalsBox.checked;
+  $<HTMLButtonElement>("b-start").disabled = processing || photos.length === 0;
+}
+
+function planText(plan: PaymentPlan): string {
+  const spare = plan.spareBytes >= 1_000_000 ? ` You can add about ${formatBytes(plan.spareBytes, { compact: true })} more without paying for more storage.` : "";
+  if (plan.mode === "merkle") {
+    return `Stored as about ${plan.chunks} chunks in one batch payment, billed as ${plan.billed}.${spare}`;
+  }
+  return `Stored as about ${plan.chunks} chunks, paid in one go.${spare}`;
+}
+
+originalsBox.addEventListener("change", render);
+stripBox.addEventListener("change", render);
+
+// ------------------------------------------------------------------ encrypt, pay, upload
+
+type Result = UploadResult<PublicFile>;
+
+let request: ManualPaymentRequest | null = null;
+let controller: AbortController | null = null;
+let recovery: UploadRecovery | null = null;
+let paying = false;
+/** The album being uploaded: its key and summary, kept for resume. */
+let pending: { key: Uint8Array<ArrayBuffer>; title: string; photos: number; size: number; plan: PaymentPlan } | null = null;
+
+function setState(state: "build" | "busy" | "quote" | "done" | "error"): void {
+  applyState(root, state);
+}
+
+$("b-start").addEventListener("click", () => void start());
+
+async function start(): Promise<void> {
+  if (!photos.length || processing) return;
+  const support = getBrowserCapabilities().operations.uploadBlob;
+  if (!support.available) {
+    return showError(`This browser can't upload files. It's missing: ${support.missing.join(", ")}. Try a current version of Chrome, Edge, Firefox or Safari.`, false);
+  }
+  controller = new AbortController();
+  const { signal } = controller;
+  const title = titleInput.value.trim() || "Photo album";
+  const includeOriginals = originalsBox.checked;
+  const strip = stripBox.checked;
+  showBusy("Encrypting the album…");
+  try {
+    const rawKey = newAlbumKey();
+    const key = await importAlbumKey(rawKey);
+    const inputs: PhotoInput[] = [];
+    for (const p of photos) {
+      inputs.push({
+        name: p.file.name,
+        ...(p.exif.taken ? { taken: p.exif.taken } : {}),
+        width: p.width,
+        height: p.height,
+        type: p.file.type || (isPng(p.file) ? "image/png" : "image/jpeg"),
+        size: p.file.size,
+        thumb: new Uint8Array(await p.thumb.arrayBuffer()),
+        preview: new Uint8Array(await p.preview.arrayBuffer()),
+        ...(includeOriginals
+          ? {
+              original: async () => {
+                const bytes = new Uint8Array(await p.file.arrayBuffer());
+                return strip && isJpeg(p.file) ? stripGps(bytes).bytes : bytes;
+              },
+            }
+          : {}),
+      });
+    }
+    const { blob } = await buildAlbumFile(key, title, inputs, (done, total) => {
+      signal.throwIfAborted();
+      updateBusy("Encrypting the album…", `${done} of ${total} parts`, done / total);
+    });
+    const plan = planPayment(blob.size);
+    pending = { key: rawKey, title, photos: photos.length, size: blob.size, plan };
+    await upload((client, options) =>
+      client.upload(blob, { ...options, visibility: "public", name: "album.photonomi", contentType: "application/octet-stream", paymentMode: plan.mode }),
+    );
+  } catch (err) {
+    fail(err);
+  }
+}
+
+type AttemptOptions = { payment: ReturnType<typeof createManualPaymentProvider>; signal: AbortSignal; onProgress: (e: ProgressEvent) => void };
+type Attempt = (client: Awaited<ReturnType<typeof getClient>>, options: AttemptOptions) => Promise<UploadResult<PublicFile | import("@withautonomi/ant-browser-sdk").PrivateFile>>;
+
+async function upload(attempt: Attempt): Promise<void> {
+  controller ??= new AbortController();
+  const { signal } = controller;
+  paying = false;
+  request = null;
+  showBusy("Connecting to Autonomi…");
+  const payment = createManualPaymentProvider({ onRequest: (next) => showQuote(next) });
+  try {
+    const client = await getClient();
+    signal.throwIfAborted();
+    const result = (await attempt(client, { payment, signal, onProgress })) as Result;
+    recovery = null;
+    finished(result);
+  } catch (err) {
+    fail(err);
+  } finally {
+    controller = null;
+    request = null;
+    paying = false;
+  }
+}
+
+function fail(err: unknown): void {
+  if (err instanceof UploadError && err.recovery) recovery = err.recovery;
+  const info = describeError(err);
+  if (info.cancelled) {
+    void recovery?.discard().catch(() => undefined);
+    recovery = null;
+    setState("build");
+    return;
+  }
+  let text = `${info.message} (${info.code})`;
+  if (info.connection) text = "Your browser couldn't connect to Autonomi. Networks that block UDP traffic, like some offices and VPNs, can cause this.";
+  showError(text, Boolean(recovery));
+}
+
+function cancel(): void {
+  if (paying) return;
+  request?.cancel("Cancelled before payment");
+  controller?.abort(new DOMException("Upload cancelled", "AbortError"));
+}
+$("b-cancel").addEventListener("click", cancel);
+$("b-quote-cancel").addEventListener("click", cancel);
+
+function onProgress(e: ProgressEvent): void {
+  if (e.status !== "running" || root.dataset.state === "quote") return;
+  const view = readProgress(e);
+  const status: Partial<Record<string, string>> = {
+    initializing: "Connecting to Autonomi…",
+    connecting: "Connecting to Autonomi…",
+    lookup: "Getting storage prices. This can take a minute or two…",
+    preparing: "Getting storage prices. This can take a minute or two…",
+    staging: "Preparing the album for upload…",
+    approval: "Approve the ANT amount in your wallet…",
+    payment: "Confirm the payment in your wallet…",
+    uploading: "Storing the album on the network…",
+  };
+  updateBusy(status[e.phase ?? ""] ?? $("b-status").textContent ?? "", e.message, view.fraction);
+}
+
+function showQuote(next: ManualPaymentRequest): void {
+  request = next;
+  const price = formatAnt(next.totalAmountAtto);
+  setText($("b-price"), next.merkle ? `Up to ${price}` : price);
+  setText(
+    $("b-price-detail"),
+    pending ? `${pending.photos} photos, ${formatBytes(pending.size)}, ${next.merkle ? "one batch payment" : `${next.quotes.length} storage quotes`}.` : "",
+  );
+  problem.hidden = true;
+  setState("quote");
+}
+
+payBtn.addEventListener("click", () => void pay());
+
+async function pay(): Promise<void> {
+  const req = request;
+  if (!req || req.status !== "pending") return;
+  payBtn.disabled = true;
+  problem.hidden = true;
+  setText(payBtn, "Connecting wallet…");
+  try {
+    const w = await loadWallet();
+    const funds = await w.connectWallet(req.network);
+    const cost = BigInt(req.totalAmountAtto);
+    const who = `${funds.account.slice(0, 6)}…${funds.account.slice(-4)}`;
+    if (funds.ant < cost) throw new w.WalletProblem(`This album costs ${formatAnt(cost)}, but wallet ${who} has ${formatAnt(funds.ant)} on Arbitrum One. Add ANT and click Pay again.`);
+    if (funds.eth === 0n) throw new w.WalletProblem(`Wallet ${who} has no ETH on Arbitrum One for the network fee. Add a little and click Pay again.`);
+    if (req.status !== "pending") return;
+    paying = true;
+    request = null;
+    showBusy("Approve the ANT amount in your wallet…");
+    req.pay(w.walletPayment()).catch(() => undefined);
+  } catch (err) {
+    setText(problem, err instanceof Error ? err.message : String(err));
+    problem.hidden = false;
+  } finally {
+    setText(payBtn, "Connect wallet & pay");
+    payBtn.disabled = false;
+  }
+}
+
+$("b-resume").addEventListener("click", () => {
+  const retained = recovery;
+  if (!retained) return;
+  void upload((client, options) => client.resumeUpload(retained, options));
+});
+$("b-back").addEventListener("click", () => {
+  void recovery?.discard().catch(() => undefined);
+  recovery = null;
+  setState("build");
+});
+
+// ------------------------------------------------------------------ done
+
+let lastRecovery: { title: string; link: string; address: string; key: string; created: string } | null = null;
+
+function finished(result: Result): void {
+  if (!pending) return;
+  const address = result.file.address;
+  const link = new URL(`a/#${linkFragment(address, pending.key)}`, location.href).href;
+  const album: SavedAlbum = { title: pending.title, link, photos: pending.photos, size: pending.size, date: new Date().toISOString() };
+  saveAlbum(album);
+  lastRecovery = { title: pending.title, link, address, key: toBase64Url(pending.key), created: album.date };
+  $<HTMLInputElement>("b-link").value = link;
+  $<HTMLAnchorElement>("b-open").href = link;
+  setText(
+    $("b-paid"),
+    result.storageCostAtto === "0" ? "Already on the network, so there was nothing to pay." : `Paid ${formatAnt(result.storageCostAtto)} for storage (${result.paymentMode} payment, ${result.records} records).`,
+  );
+  pending = null;
+  renderHistory();
+  setState("done");
+}
+
+bindCopy($<HTMLButtonElement>("b-copy"), () => $<HTMLInputElement>("b-link").value);
+
+$("b-recovery").addEventListener("click", () => {
+  if (!lastRecovery) return;
+  const file = {
+    photonomi: 1,
+    about: "Recovery file for a Photonomi album. The link (or the address and key) opens the album; keep this file private.",
+    ...lastRecovery,
+  };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
+  a.download = `${lastRecovery.title.replace(/[^\w -]+/g, "").trim() || "album"} - Photonomi recovery.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+});
+
+$("b-new").addEventListener("click", () => {
+  for (const p of photos) URL.revokeObjectURL(p.thumbUrl);
+  photos.length = 0;
+  skipped.length = 0;
+  titleInput.value = "";
+  showSkipped();
+  render();
+  setState("build");
+});
+
+function renderHistory(): void {
+  const list = loadAlbums();
+  $("b-history").hidden = list.length === 0;
+  $("b-history-list").replaceChildren(
+    ...list.map((a) => {
+      const li = document.createElement("li");
+      const span = document.createElement("span");
+      span.textContent = `${a.title} · ${a.photos} photos · ${formatBytes(a.size)} · ${a.date.slice(0, 10)}`;
+      const open = document.createElement("a");
+      open.href = a.link;
+      open.target = "_blank";
+      open.rel = "noopener";
+      open.textContent = "Open";
+      li.append(span, open);
+      return li;
+    }),
+  );
+}
+
+// ------------------------------------------------------------------ status
+
+function showBusy(status: string): void {
+  updateBusy(status, "", undefined);
+  setState("busy");
+}
+
+function updateBusy(status: string, detail: string, fraction: number | undefined): void {
+  setText($("b-status"), status);
+  setText($("b-detail"), detail);
+  $("b-bar").classList.toggle("is-indeterminate", fraction === undefined);
+  $("b-bar-fill").style.width = fraction === undefined ? "" : `${Math.min(100, fraction * 100)}%`;
+  $("b-cancel").hidden = paying;
+  $("b-keep-open").hidden = !paying;
+  if (root.dataset.state !== "busy") setState("busy");
+}
+
+function showError(message: string, canResume: boolean): void {
+  setText($("b-error"), message);
+  $("b-resume").hidden = !canResume;
+  setState("error");
+}
+
+renderHistory();
+render();
+setState("build");

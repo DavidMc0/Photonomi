@@ -48,6 +48,54 @@ export function loadSaved(): SavedPrivateUpload[] {
   }
 }
 
+/**
+ * Albums made in this browser. The link holds the album key, so this list is
+ * as sensitive as the albums themselves; it stays in localStorage.
+ */
+export interface SavedAlbum {
+  title: string;
+  link: string;
+  photos: number;
+  size: number;
+  /** ISO date of the upload. */
+  date: string;
+}
+
+const ALBUMS_KEY = "photonomi.albums";
+
+const isSavedAlbum = (u: unknown): u is SavedAlbum => {
+  const v = u as SavedAlbum;
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    typeof v.title === "string" &&
+    typeof v.link === "string" &&
+    /^https?:\/\//.test(v.link) &&
+    Number.isSafeInteger(v.photos) &&
+    Number.isSafeInteger(v.size) &&
+    typeof v.date === "string"
+  );
+};
+
+export function loadAlbums(): SavedAlbum[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(ALBUMS_KEY) ?? "[]");
+    return Array.isArray(list) ? list.filter(isSavedAlbum) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveAlbum(album: SavedAlbum): boolean {
+  const list = [album, ...loadAlbums().filter((a) => a.link !== album.link)].slice(0, MAX_SAVED);
+  try {
+    localStorage.setItem(ALBUMS_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Add to the front, replacing an earlier entry with the same DataMap. Returns false if storage refused it. */
 export function savePrivateUpload(upload: SavedPrivateUpload): boolean {
   const list = [upload, ...loadSaved().filter((u) => u.dataMap !== upload.dataMap)].slice(0, MAX_SAVED);

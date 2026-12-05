@@ -26,3 +26,13 @@ Write measurements (cold open, index DataMap size, range-read timings) to `FINDI
 ## Out of scope for the prototype
 
 Stripe credits, treasury paying quotes from the server, revocable links, living albums (pointers), Studio features, HEIC, video.
+
+## Decision, 2026-12-05: one encrypted upload per album
+
+Replaces "every photo is a private upload" and the wrapper-chunk link from the Build Jam plan.
+
+- Photonomi encrypts the whole album (index, thumbnails, previews, originals) with a random 256-bit key, each part as its own AES-256-GCM segment, and stores it as **one public upload**. Node operators only ever see Photonomi's ciphertext.
+- Link: `/a/#<address>.<key>`, both base64url, 87 characters after the `#`. The key never leaves the fragment.
+- Why: each upload is a separate payment with two wallet prompts and at least 3 chunks; Merkle batches bill the next power of two of chunks (see `FINDINGS.md`); and the browser SDK can't store a single raw chunk, so the wrapper chunk wasn't possible.
+- The web viewer decrypts in the browser, so viewers still need nothing but the link. Trade-off: the native `ant` client can download the album file but not decrypt it; a recovery tool can do that later.
+- File layout and link format: `src/lib/album.ts`.

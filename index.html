@@ -7,19 +7,96 @@
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
-    <main class="page">
+    <main class="page wide">
       <header>
         <p class="eyebrow">Photonomi</p>
         <h1>Private photo albums, paid once</h1>
         <p class="lede">
-          Drop in your photos, pay once from your own wallet, and share a link. The album is encrypted on Autonomi,
-          and anyone with the link can open it in a normal browser, for free.
+          Drop in your photos, pay once from your own wallet, and share a link. The album is encrypted in your browser before
+          it's stored on Autonomi, and anyone with the link can open it in a normal browser, for free.
         </p>
       </header>
-      <section class="card">
-        <p>The album builder is being built during the Autonomi Build Jam (4–9 December 2026).</p>
-        <p class="muted small">Developers: <a href="test/">private round-trip test</a> · <a href="a/">album viewer</a></p>
+
+      <section id="b" class="card" data-state="build">
+        <!-- Build: add photos, choose options, see the size -->
+        <div data-show="build">
+          <label class="field">Album title <input id="b-title" type="text" maxlength="120" placeholder="Summer 2026" /></label>
+
+          <label id="b-drop" class="drop">
+            <input id="b-files" type="file" accept="image/jpeg,image/png" multiple />
+            <span>Drop photos here, or choose them (JPEG or PNG)</span>
+          </label>
+          <p id="b-working" class="muted small" hidden></p>
+          <p id="b-skipped" class="problem small" hidden></p>
+
+          <ul id="b-grid" class="grid"></ul>
+
+          <div id="b-summary" hidden>
+            <fieldset class="options">
+              <label><input id="b-originals" type="checkbox" checked /> Include the original files (full quality, larger upload)</label>
+              <label><input id="b-strip" type="checkbox" checked /> Remove location data from the originals</label>
+              <p class="muted small">Thumbnails and previews never carry location or camera data: they're redrawn from the pixels.</p>
+            </fieldset>
+            <table class="totals"><tbody id="b-totals"></tbody></table>
+            <p id="b-plan" class="muted small"></p>
+            <button id="b-start" type="button">Encrypt &amp; get the price</button>
+          </div>
+        </div>
+
+        <!-- Busy: encrypting, quoting, paying, storing -->
+        <div data-show="busy">
+          <p id="b-status" class="status"></p>
+          <div id="b-bar" class="bar is-indeterminate"><div id="b-bar-fill"></div></div>
+          <p id="b-detail" class="muted small"></p>
+          <button id="b-cancel" type="button" class="secondary">Cancel</button>
+          <p id="b-keep-open" class="muted small" hidden>Payment sent. Keep this page open until the album is stored.</p>
+        </div>
+
+        <!-- Quote: the network's price, then pay -->
+        <div data-show="quote">
+          <p class="status">Storage price: <strong id="b-price"></strong></p>
+          <p id="b-price-detail" class="muted small"></p>
+          <p class="muted small">Paid once, from your wallet, in ANT on Arbitrum One. Your wallet will usually ask twice: first to approve the amount, then to pay. Viewing the album is free.</p>
+          <p id="b-problem" class="problem" hidden></p>
+          <button id="b-pay" type="button">Connect wallet &amp; pay</button>
+          <button id="b-quote-cancel" type="button" class="secondary">Cancel</button>
+        </div>
+
+        <!-- Done: the share link -->
+        <div data-show="done">
+          <p class="status">Your album is stored ✓</p>
+          <p>Anyone with this link can open the album. Only share it with people you'd give the photos to: the link is the key.</p>
+          <div class="link-row">
+            <input id="b-link" type="text" readonly />
+            <button id="b-copy" type="button" data-copy-label="Copy link">Copy link</button>
+          </div>
+          <p><a id="b-open" href="#" target="_blank" rel="noopener">Open the album</a></p>
+          <p class="muted small">
+            Keep a copy of the link somewhere safe. If it's lost, the album can't be opened again.
+            <button id="b-recovery" type="button" class="secondary">Download recovery file</button>
+          </p>
+          <p id="b-paid" class="muted small"></p>
+          <button id="b-new" type="button" class="secondary">Make another album</button>
+        </div>
+
+        <!-- Error -->
+        <div data-show="error">
+          <p id="b-error" class="problem"></p>
+          <button id="b-resume" type="button" hidden>Resume upload</button>
+          <button id="b-back" type="button" class="secondary">Back to the album</button>
+        </div>
       </section>
+
+      <section id="b-history" class="card" hidden>
+        <h2>Albums made in this browser</h2>
+        <ul id="b-history-list" class="saved"></ul>
+      </section>
+
+      <p class="muted small">
+        Open source (<a href="https://github.com/DavidMc0/Photonomi">GitHub</a>) · Built for the Autonomi Build Jam ·
+        <a href="test/">developer round-trip test</a>
+      </p>
     </main>
+    <script type="module" src="/src/builder.ts"></script>
   </body>
 </html>

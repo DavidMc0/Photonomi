@@ -10,18 +10,59 @@
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
-    <main class="page">
+    <main id="v" class="page wide" data-state="loading">
       <header>
-        <p class="eyebrow">Photonomi</p>
-        <h1 id="v-title">Album viewer</h1>
+        <p class="eyebrow"><a href="../">Photonomi</a></p>
+        <h1 id="v-title">Opening album…</h1>
+        <p id="v-meta" class="muted"></p>
       </header>
-      <section class="card">
-        <p id="v-message"></p>
-        <button id="v-test" type="button" class="secondary">Test the connection to Autonomi</button>
-        <p id="v-result" class="muted small"></p>
+
+      <!-- Loading: explain what's happening while the network answers -->
+      <section class="card" data-show="loading">
+        <p id="v-status" class="status">Connecting to Autonomi…</p>
+        <div class="bar is-indeterminate"><div></div></div>
+        <p id="v-detail" class="muted small"></p>
+        <p class="muted small">
+          This album is stored on Autonomi, a decentralised network, encrypted. Your browser is fetching it straight from the
+          network's nodes and decrypting it here. The key is in the link after the <code>#</code>, which is never sent to any server.
+        </p>
       </section>
-      <p class="muted small"><a href="../">Make your own album</a></p>
+
+      <!-- Album -->
+      <ul id="v-grid" class="grid" data-show="album"></ul>
+
+      <!-- Problems -->
+      <section class="card" data-show="error nolink">
+        <p id="v-error" class="problem"></p>
+        <button id="v-retry" type="button" data-show="error">Try again</button>
+      </section>
+
+      <footer class="muted small">
+        <p data-show="album">
+          Stored on Autonomi, encrypted with a key that only this link holds. Viewing is free; nobody needed an account.
+        </p>
+        <p><a href="../">Make your own album</a> · <a href="https://github.com/DavidMc0/Photonomi">Open source</a></p>
+        <p id="v-timing" hidden></p>
+      </footer>
     </main>
+
+    <dialog id="v-box" class="lightbox" aria-label="Photo">
+      <figure>
+        <img id="v-img" alt="" />
+        <figcaption>
+          <span id="v-caption"></span>
+          <span class="actions">
+            <button id="v-original" type="button" class="secondary">Download original</button>
+            <span id="v-dl-status" class="small"></span>
+          </span>
+        </figcaption>
+      </figure>
+      <p id="v-img-status" class="lightbox-status small" hidden></p>
+      <button id="v-prev" type="button" class="nav prev" aria-label="Previous photo">‹</button>
+      <button id="v-next" type="button" class="nav next" aria-label="Next photo">›</button>
+      <button id="v-close" type="button" class="close" aria-label="Close">×</button>
+    </dialog>
+
     <script type="module" src="/src/viewer.ts"></script>
   </body>
 </html>
