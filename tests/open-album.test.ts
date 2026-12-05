@@ -44,6 +44,11 @@ describe("pieces", () => {
     expect(pieces(0, 5, 10)).toEqual([[0, 5]]);
     expect(pieces(0, 0, 10)).toEqual([]);
   });
+
+  it("ends every read on a multiple of max, so no read crosses a chunk boundary", () => {
+    expect(pieces(5, 20, 10)).toEqual([[5, 5], [10, 10], [20, 5]]);
+    expect(pieces(12, 3, 10)).toEqual([[12, 3]]);
+  });
 });
 
 describe("readSpan", () => {

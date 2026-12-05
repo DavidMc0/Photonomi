@@ -20,10 +20,18 @@ export class WrongKeyError extends Error {
   }
 }
 
-/** Split [start, start + length) into reads of at most `max` bytes. */
+/**
+ * Split [start, start + length) into reads that end on multiples of `max`. With
+ * `max` set to the file's chunk size, each read fetches exactly one chunk.
+ */
 export function pieces(start: number, length: number, max: number): [number, number][] {
   const out: [number, number][] = [];
-  for (let at = start; at < start + length; at += max) out.push([at, Math.min(max, start + length - at)]);
+  const end = start + length;
+  for (let at = start; at < end; ) {
+    const next = Math.min(end, (Math.floor(at / max) + 1) * max);
+    out.push([at, next - at]);
+    at = next;
+  }
   return out;
 }
 
@@ -58,9 +66,10 @@ export interface OpenAlbum {
   maxRead: number;
 }
 
-export async function openAlbum(reader: RangeReader, rawKey: Uint8Array, maxRead: number): Promise<OpenAlbum> {
+/** `firstRead` defaults to `maxRead`; the viewer passes the first chunk's size so the first read fetches one chunk. */
+export async function openAlbum(reader: RangeReader, rawKey: Uint8Array, maxRead: number, firstRead = maxRead): Promise<OpenAlbum> {
   const key = await importAlbumKey(rawKey);
-  let head = await reader.read(0, Math.min(reader.size, maxRead));
+  let head = await reader.read(0, Math.min(reader.size, maxRead, firstRead));
   const indexLength = readHeader(head);
   const dataStart = HEADER_BYTES + indexLength;
   if (dataStart > reader.size) throw new Error("The album file is incomplete");

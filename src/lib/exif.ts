@@ -48,26 +48,55 @@ interface Tiff {
 }
 
 const EXIF_ID = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00]; // "Exif\0\0"
-const XMP_ID = "http://ns.adobe.com/xap/1.0/\0";
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+export const isPngBytes = (bytes: Uint8Array): boolean => PNG_SIGNATURE.every((b, i) => bytes[i] === b);
+
+/** PNG chunks: [type, absolute start of the chunk (its length field), data length]. */
+function pngChunks(bytes: Uint8Array): [string, number, number][] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const out: [string, number, number][] = [];
+  for (let at = 8; at + 12 <= bytes.length; ) {
+    const length = view.getUint32(at);
+    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    if (at + 12 + length > bytes.length) break;
+    out.push([type, at, length]);
+    if (type === "IEND") break;
+    at += 12 + length;
+  }
+  return out;
+}
+
+function tiffAt(view: DataView, base: number, end: number): Tiff | null {
+  if (base + 8 > end) return null;
+  const order = view.getUint16(base);
+  if (order !== 0x4949 && order !== 0x4d4d) return null;
+  const le = order === 0x4949;
+  return view.getUint16(base + 2, le) === 42 ? { view, base, end, le } : null;
+}
 
 /**
- * Every APP1 Exif segment in the file. MPO files (some Sony cameras) hold a
- * second image with its own EXIF after the first, so this scans the whole file.
- * FF E1 can't occur inside compressed image data, where FF is always followed by 00.
+ * Every EXIF block in the file: APP1 segments in a JPEG, eXIf chunks in a PNG.
+ * MPO files (some Sony cameras) hold a second image with its own EXIF after the
+ * first, so this scans the whole JPEG. FF E1 can't occur inside compressed image
+ * data, where FF is always followed by 00.
  */
 function exifSegments(bytes: Uint8Array): Tiff[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (isPngBytes(bytes)) {
+    return pngChunks(bytes)
+      .filter(([type]) => type === "eXIf")
+      .map(([, at, length]) => tiffAt(view, at + 8, at + 8 + length))
+      .filter((t): t is Tiff => t !== null);
+  }
   const found: Tiff[] = [];
   for (let i = 0; i + 18 < bytes.length; i++) {
     if (bytes[i] !== 0xff || bytes[i + 1] !== 0xe1) continue;
     if (!EXIF_ID.every((b, k) => bytes[i + 4 + k] === b)) continue;
     const end = Math.min(bytes.length, i + 2 + view.getUint16(i + 2));
-    const base = i + 10;
-    const order = view.getUint16(base);
-    if (order !== 0x4949 && order !== 0x4d4d) continue;
-    const le = order === 0x4949;
-    if (view.getUint16(base + 2, le) !== 42) continue;
-    found.push({ view, base, end, le });
+    const t = tiffAt(view, i + 10, end);
+    if (!t) continue;
+    found.push(t);
     i = end - 1;
   }
   return found;
@@ -123,25 +152,21 @@ function xmpHasGps(bytes: Uint8Array): boolean {
   return xmpGpsRanges(bytes).length > 0;
 }
 
-/** Byte ranges of GPS values in XMP packets, e.g. exif:GPSLatitude="…" or <exif:GPSLatitude>…</…>. */
+/**
+ * Byte ranges of GPS values in XMP, e.g. exif:GPSLatitude="…" or
+ * <exif:GPSLatitude>…</…>, wherever the XMP sits: a JPEG APP1 segment, a PNG
+ * iTXt chunk, or a second image inside the file. The pattern is specific
+ * enough that compressed image data won't match it by chance.
+ */
 function xmpGpsRanges(bytes: Uint8Array): [number, number][] {
   const ranges: [number, number][] = [];
-  const text = latin1(bytes, 0, Math.min(bytes.length, 4 * 1024 * 1024));
-  let from = 0;
-  for (;;) {
-    const at = text.indexOf(XMP_ID, from);
-    if (at < 4) break;
-    const length = (bytes[at - 2]! << 8) | bytes[at - 1]!;
-    const end = Math.min(text.length, at - 2 + length);
-    const packet = text.slice(at, end);
-    const re = /exif:GPS(?:Latitude|Longitude|Altitude|DestLatitude|DestLongitude|AreaInformation)\w*(?:="([^"]*)"|>([^<]*)<)/g;
-    for (let m = re.exec(packet); m; m = re.exec(packet)) {
-      const value = m[1] ?? m[2] ?? "";
-      if (!value.trim()) continue;
-      const valueAt = at + m.index + m[0].length - value.length - 1;
-      ranges.push([valueAt, valueAt + value.length]);
-    }
-    from = end;
+  const text = latin1(bytes, 0, bytes.length);
+  const re = /exif:GPS(?:Latitude|Longitude|Altitude|DestLatitude|DestLongitude|AreaInformation)\w*(?:="([^"]*)"|>([^<]*)<)/g;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const value = m[1] ?? m[2] ?? "";
+    if (!value.trim()) continue;
+    const valueAt = m.index + m[0].length - value.length - 1;
+    ranges.push([valueAt, valueAt + value.length]);
   }
   return ranges;
 }
@@ -203,7 +228,29 @@ export function stripGps(bytes: Uint8Array): { bytes: Uint8Array<ArrayBuffer>; r
     out.fill(0x30, from, to);
     removed = true;
   }
+  // PNG chunks carry a CRC of their contents; refresh it for any chunk changed.
+  if (removed && isPngBytes(out)) {
+    const view = new DataView(out.buffer);
+    for (const [type, at, length] of pngChunks(out)) {
+      if (type === "IDAT") continue;
+      view.setUint32(at + 8 + length, crc32(out.subarray(at + 4, at + 8 + length)));
+    }
+  }
   return { bytes: out, removed };
+}
+
+let crcTable: Uint32Array | undefined;
+
+/** CRC-32 as used by PNG (and zip). */
+export function crc32(bytes: Uint8Array): number {
+  crcTable ??= Uint32Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  let crc = 0xffffffff;
+  for (const b of bytes) crc = crcTable[(crc ^ b) & 0xff]! ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
 const MCC_TAG = [..."MCC_Data"].map((c) => c.charCodeAt(0));

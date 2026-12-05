@@ -38,10 +38,13 @@ interface Photo {
   thumbUrl: string;
   /** Sort key: date taken, else the file's modified time, as "YYYY-MM-DDTHH:MM:SS". */
   when: string;
+  /** Upload the original file as well as the thumbnail and preview. */
+  original: boolean;
 }
 
 const root = $("b");
 const titleInput = $<HTMLInputElement>("b-title");
+const creditInput = $<HTMLInputElement>("b-credit");
 const originalsBox = $<HTMLInputElement>("b-originals");
 const stripBox = $<HTMLInputElement>("b-strip");
 const payBtn = $<HTMLButtonElement>("b-pay");
@@ -96,7 +99,7 @@ async function processQueue(): Promise<void> {
       working.hidden = false;
       setText(working, `Preparing ${file.name} (${++done} of ${done + queue.length})…`);
       try {
-        const exif = isJpeg(file) ? readExif(new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer())) : { gps: false };
+        const exif = readExif(new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer()));
         const r = await renderVersions(file);
         photos.push({
           id: nextId++,
@@ -107,7 +110,9 @@ async function processQueue(): Promise<void> {
           thumb: r.thumb,
           preview: r.preview,
           thumbUrl: URL.createObjectURL(r.thumb),
-          when: (exif.taken ?? new Date(file.lastModified).toISOString()).slice(0, 19),
+          when: (exif.taken ?? localIso(new Date(file.lastModified))).slice(0, 19),
+          // New photos follow the "include originals" box, unless it's a mix.
+          original: originalsBox.indeterminate || originalsBox.checked,
         });
         photos.sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : a.id - b.id));
         render();
@@ -121,6 +126,12 @@ async function processQueue(): Promise<void> {
     working.hidden = true;
     render();
   }
+}
+
+/** "2025-08-18T22:46:21" in this device's time zone, like an EXIF date. */
+function localIso(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 function showSkipped(): void {
@@ -141,6 +152,8 @@ function render(): void {
   grid.replaceChildren(
     ...photos.map((p) => {
       const li = document.createElement("li");
+      const frame = document.createElement("div");
+      frame.className = "thumb";
       const img = document.createElement("img");
       img.src = p.thumbUrl;
       img.alt = p.file.name;
@@ -148,13 +161,13 @@ function render(): void {
       const caption = document.createElement("span");
       caption.className = "caption";
       caption.textContent = `${shortDate(p.when)}${p.exif.taken ? "" : " (file date)"}`;
-      li.append(img, caption);
+      frame.append(img, caption);
       if (p.exif.gps) {
         const badge = document.createElement("span");
         badge.className = "badge";
-        badge.textContent = originalsBox.checked && !stripBox.checked ? "Has location" : "Location removed";
+        badge.textContent = p.original && !stripBox.checked ? "Has location" : "Location removed";
         badge.title = "This photo records where it was taken.";
-        li.append(badge);
+        frame.append(badge);
       }
       const remove = document.createElement("button");
       remove.type = "button";
@@ -167,7 +180,20 @@ function render(): void {
         photos.splice(photos.indexOf(p), 1);
         render();
       };
-      li.append(remove);
+      frame.append(remove);
+
+      const keep = document.createElement("label");
+      keep.className = "keep";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = p.original;
+      box.onchange = () => {
+        p.original = box.checked;
+        render();
+      };
+      keep.append(box, ` Original (${formatBytes(p.file.size, { compact: true })})`);
+      keep.title = "Upload the full-quality original as well as the preview";
+      li.append(frame, keep);
       return li;
     }),
   );
@@ -179,7 +205,7 @@ function albumBytes(): { thumbs: number; previews: number; originals: number; to
   const seg = (n: number) => n + SEGMENT_OVERHEAD;
   const thumbs = photos.reduce((s, p) => s + seg(p.thumb.size), 0);
   const previews = photos.reduce((s, p) => s + seg(p.preview.size), 0);
-  const originals = originalsBox.checked ? photos.reduce((s, p) => s + seg(p.file.size), 0) : 0;
+  const originals = photos.reduce((s, p) => s + (p.original ? seg(p.file.size) : 0), 0);
   const index = SEGMENT_OVERHEAD + 120 + photos.reduce((s, p) => s + 160 + p.file.name.length, 0);
   return { thumbs, previews, originals, total: HEADER_BYTES + index + thumbs + previews + originals };
 }
@@ -193,7 +219,7 @@ function renderTotals(): void {
     ["Photos", String(photos.length)],
     ["Thumbnails", formatBytes(sizes.thumbs)],
     ["Previews", formatBytes(sizes.previews)],
-    ["Originals", originalsBox.checked ? formatBytes(sizes.originals) : "Not included"],
+    ["Originals", originalsText(sizes.originals)],
     ["Album file", formatBytes(sizes.total)],
   ];
   $("b-totals").replaceChildren(
@@ -208,8 +234,17 @@ function renderTotals(): void {
     }),
   );
   setText($("b-plan"), planText(plan));
-  stripBox.disabled = !originalsBox.checked;
+  const kept = photos.filter((p) => p.original).length;
+  originalsBox.checked = kept === photos.length;
+  originalsBox.indeterminate = kept > 0 && kept < photos.length;
+  stripBox.disabled = kept === 0;
   $<HTMLButtonElement>("b-start").disabled = processing || photos.length === 0;
+}
+
+function originalsText(bytes: number): string {
+  const kept = photos.filter((p) => p.original).length;
+  if (kept === 0) return "None (previews only)";
+  return kept === photos.length ? formatBytes(bytes) : `${kept} of ${photos.length} photos, ${formatBytes(bytes)}`;
 }
 
 function planText(plan: PaymentPlan): string {
@@ -220,7 +255,10 @@ function planText(plan: PaymentPlan): string {
   return `Stored as about ${plan.chunks} chunks, paid in one go.${spare}`;
 }
 
-originalsBox.addEventListener("change", render);
+originalsBox.addEventListener("change", () => {
+  for (const p of photos) p.original = originalsBox.checked;
+  render();
+});
 stripBox.addEventListener("change", render);
 
 // ------------------------------------------------------------------ encrypt, pay, upload
@@ -232,7 +270,7 @@ let controller: AbortController | null = null;
 let recovery: UploadRecovery | null = null;
 let paying = false;
 /** The album being uploaded: its key and summary, kept for resume. */
-let pending: { key: Uint8Array<ArrayBuffer>; title: string; photos: number; size: number; plan: PaymentPlan } | null = null;
+let pending: { key: Uint8Array<ArrayBuffer>; title: string; credit: string; photos: number; size: number; plan: PaymentPlan } | null = null;
 
 function setState(state: "build" | "busy" | "quote" | "done" | "error"): void {
   applyState(root, state);
@@ -249,7 +287,7 @@ async function start(): Promise<void> {
   controller = new AbortController();
   const { signal } = controller;
   const title = titleInput.value.trim() || "Photo album";
-  const includeOriginals = originalsBox.checked;
+  const credit = creditInput.value.trim();
   const strip = stripBox.checked;
   showBusy("Encrypting the album…");
   try {
@@ -259,29 +297,35 @@ async function start(): Promise<void> {
     for (const p of photos) {
       inputs.push({
         name: p.file.name,
-        ...(p.exif.taken ? { taken: p.exif.taken } : {}),
+        ...(p.exif.taken ? { taken: p.exif.taken } : { modified: new Date(p.file.lastModified).toISOString() }),
         width: p.width,
         height: p.height,
         type: p.file.type || (isPng(p.file) ? "image/png" : "image/jpeg"),
         size: p.file.size,
         thumb: new Uint8Array(await p.thumb.arrayBuffer()),
         preview: new Uint8Array(await p.preview.arrayBuffer()),
-        ...(includeOriginals
+        ...(p.original
           ? {
               original: async () => {
                 const bytes = new Uint8Array(await p.file.arrayBuffer());
-                return strip && isJpeg(p.file) ? stripGps(bytes).bytes : bytes;
+                return strip ? stripGps(bytes).bytes : bytes;
               },
             }
           : {}),
       });
     }
-    const { blob } = await buildAlbumFile(key, title, inputs, (done, total) => {
-      signal.throwIfAborted();
-      updateBusy("Encrypting the album…", `${done} of ${total} parts`, done / total);
-    });
+    const { blob } = await buildAlbumFile(
+      key,
+      title,
+      inputs,
+      (done, total) => {
+        signal.throwIfAborted();
+        updateBusy("Encrypting the album…", `${done} of ${total} parts`, done / total);
+      },
+      credit,
+    );
     const plan = planPayment(blob.size);
-    pending = { key: rawKey, title, photos: photos.length, size: blob.size, plan };
+    pending = { key: rawKey, title, credit, photos: photos.length, size: blob.size, plan };
     await upload((client, options) =>
       client.upload(blob, { ...options, visibility: "public", name: "album.photonomi", contentType: "application/octet-stream", paymentMode: plan.mode }),
     );
@@ -407,7 +451,7 @@ $("b-back").addEventListener("click", () => {
 
 // ------------------------------------------------------------------ done
 
-let lastRecovery: { title: string; link: string; address: string; key: string; created: string } | null = null;
+let lastRecovery: { title: string; credit?: string; link: string; address: string; key: string; created: string } | null = null;
 
 function finished(result: Result): void {
   if (!pending) return;
@@ -415,7 +459,7 @@ function finished(result: Result): void {
   const link = new URL(`a/#${linkFragment(address, pending.key)}`, location.href).href;
   const album: SavedAlbum = { title: pending.title, link, photos: pending.photos, size: pending.size, date: new Date().toISOString() };
   saveAlbum(album);
-  lastRecovery = { title: pending.title, link, address, key: toBase64Url(pending.key), created: album.date };
+  lastRecovery = { title: pending.title, ...(pending.credit ? { credit: pending.credit } : {}), link, address, key: toBase64Url(pending.key), created: album.date };
   $<HTMLInputElement>("b-link").value = link;
   $<HTMLAnchorElement>("b-open").href = link;
   setText(
@@ -448,6 +492,8 @@ $("b-new").addEventListener("click", () => {
   photos.length = 0;
   skipped.length = 0;
   titleInput.value = "";
+  originalsBox.checked = true;
+  originalsBox.indeterminate = false;
   showSkipped();
   render();
   setState("build");

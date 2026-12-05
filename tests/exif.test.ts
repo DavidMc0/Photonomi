@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exifDate, readExif, stripGps } from "../src/lib/exif";
+import { crc32, exifDate, readExif, stripGps } from "../src/lib/exif";
 
 /** Build a JPEG with one EXIF block: orientation, date taken and (optionally) a GPS position. */
 function jpeg({ le = true, gps = true, orientation = 6, xmpGps = false } = {}): Uint8Array {
@@ -110,6 +110,73 @@ describe("stripGps", () => {
     const copy = original.slice();
     stripGps(original);
     expect(Array.from(original)).toEqual(Array.from(copy));
+  });
+});
+
+describe("PNG", () => {
+  /** A PNG with an eXIf chunk holding the same EXIF as the JPEG test file. */
+  function png({ gps = true } = {}): Uint8Array {
+    const exifJpeg = jpeg({ gps });
+    // The TIFF block starts after SOI, APP1 marker, length and "Exif\0\0".
+    const length = (exifJpeg[4]! << 8) | exifJpeg[5]!;
+    const tiff = exifJpeg.subarray(12, 4 + length);
+    const chunk = (type: string, data: Uint8Array) => {
+      const out = new Uint8Array(12 + data.length);
+      const view = new DataView(out.buffer);
+      view.setUint32(0, data.length);
+      out.set([...type].map((c) => c.charCodeAt(0)), 4);
+      out.set(data, 8);
+      view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+      return out;
+    };
+    const parts = [
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk("IHDR", new Uint8Array(13)),
+      chunk("eXIf", tiff),
+      chunk("IDAT", new Uint8Array([1, 2, 3])),
+      chunk("IEND", new Uint8Array(0)),
+    ];
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  }
+
+  function crcsValid(bytes: Uint8Array): boolean {
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    for (let at = 8; at < bytes.length; ) {
+      const length = view.getUint32(at);
+      if (crc32(bytes.subarray(at + 4, at + 8 + length)) !== view.getUint32(at + 8 + length)) return false;
+      at += 12 + length;
+    }
+    return true;
+  }
+
+  it("reads the date and GPS from an eXIf chunk", () => {
+    expect(readExif(png())).toEqual({ taken: "2024-06-30T20:59:15+02:00", orientation: 6, gps: true });
+  });
+
+  it("removes GPS and keeps every chunk's CRC valid", () => {
+    const original = png();
+    expect(crcsValid(original)).toBe(true);
+    const { bytes, removed } = stripGps(original);
+    expect(removed).toBe(true);
+    expect(readExif(bytes).gps).toBe(false);
+    expect(crcsValid(bytes)).toBe(true);
+  });
+
+  it("leaves a PNG without GPS unchanged", () => {
+    const original = png({ gps: false });
+    expect(Array.from(stripGps(original).bytes)).toEqual(Array.from(original));
+  });
+});
+
+describe("crc32", () => {
+  it("matches the standard check value", () => {
+    expect(crc32(new TextEncoder().encode("123456789"))).toBe(0xcbf43926);
   });
 });
 

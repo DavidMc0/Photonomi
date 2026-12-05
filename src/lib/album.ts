@@ -23,6 +23,8 @@ export interface AlbumPhoto {
   name: string;
   /** From EXIF, e.g. "2024-06-30T20:59:15+02:00". */
   taken?: string;
+  /** The file's last-modified time (ISO, UTC), for photos with no EXIF date. */
+  modified?: string;
   /** Pixel size of the original, after rotation. */
   width: number;
   height: number;
@@ -39,6 +41,8 @@ export interface AlbumPhoto {
 export interface AlbumIndex {
   v: 1;
   title: string;
+  /** Optional credit, e.g. "Photos by Sam Lee", shown in the viewer. */
+  credit?: string;
   /** ISO date the album was made. */
   created: string;
   photos: AlbumPhoto[];
@@ -47,6 +51,7 @@ export interface AlbumIndex {
 export interface PhotoInput {
   name: string;
   taken?: string;
+  modified?: string;
   width: number;
   height: number;
   type: string;
@@ -64,7 +69,7 @@ export const part = {
 };
 
 /** Lay out the data area and return the index, without encrypting anything. */
-export function planAlbum(title: string, photos: readonly PhotoInput[], created = new Date()): AlbumIndex {
+export function planAlbum(title: string, photos: readonly PhotoInput[], created = new Date(), credit?: string): AlbumIndex {
   let at = 0;
   const span = (plainLength: number): Span => {
     const s: Span = [at, plainLength + SEGMENT_OVERHEAD];
@@ -77,10 +82,12 @@ export function planAlbum(title: string, photos: readonly PhotoInput[], created 
   return {
     v: 1,
     title,
+    ...(credit ? { credit } : {}),
     created: created.toISOString(),
     photos: photos.map((p, i) => ({
       name: p.name,
       ...(p.taken ? { taken: p.taken } : {}),
+      ...(p.modified ? { modified: p.modified } : {}),
       width: p.width,
       height: p.height,
       type: p.type,
@@ -107,8 +114,9 @@ export async function buildAlbumFile(
   title: string,
   photos: readonly PhotoInput[],
   onProgress?: (done: number, total: number) => void,
+  credit?: string,
 ): Promise<{ blob: Blob; index: AlbumIndex }> {
-  const index = planAlbum(title, photos);
+  const index = planAlbum(title, photos, new Date(), credit);
   const indexSegment = await encryptSegment(key, new TextEncoder().encode(JSON.stringify(index)), "index");
   const header = new Uint8Array(HEADER_BYTES);
   header.set([...MAGIC].map((c) => c.charCodeAt(0)));
@@ -162,6 +170,7 @@ export function parseIndex(value: unknown): AlbumIndex {
     v !== null &&
     v.v === 1 &&
     typeof v.title === "string" &&
+    (v.credit === undefined || typeof v.credit === "string") &&
     typeof v.created === "string" &&
     Array.isArray(v.photos) &&
     v.photos.every(
@@ -170,6 +179,7 @@ export function parseIndex(value: unknown): AlbumIndex {
         p !== null &&
         typeof p.name === "string" &&
         (p.taken === undefined || typeof p.taken === "string") &&
+        (p.modified === undefined || typeof p.modified === "string") &&
         Number.isSafeInteger(p.width) &&
         Number.isSafeInteger(p.height) &&
         typeof p.type === "string" &&
@@ -222,6 +232,15 @@ export interface PaymentPlan {
   billed: number;
   /** Bytes that could be added without paying for more chunks. */
   spareBytes: number;
+}
+
+/**
+ * Size of a file's first chunk. Self-encryption splits a file smaller than three
+ * full chunks into three equal parts, and a larger one into full chunks from the
+ * start. A first read that stops here costs one chunk fetch, not two.
+ */
+export function firstChunkBytes(fileSize: number): number {
+  return fileSize < 3 * CHUNK_BYTES ? Math.max(1, Math.floor(fileSize / 3)) : CHUNK_BYTES;
 }
 
 export const estimateChunks = (bytes: number): number => Math.max(3, Math.ceil(bytes / CHUNK_BYTES)) + CHUNK_OVERHEAD;

@@ -3,11 +3,12 @@
  * album file by range, show the grid, open previews, download originals.
  */
 import { SDK_LIMITS, type ProgressEvent } from "@withautonomi/ant-browser-sdk";
-import { parseFragment, type AlbumPhoto } from "./lib/album";
+import { firstChunkBytes, parseFragment, type AlbumPhoto } from "./lib/album";
 import { describeError, getClient } from "./lib/client";
 import { formatBytes } from "./lib/format";
 import { openAlbum, readOriginal, readPreview, readThumbnails, WrongKeyError, type OpenAlbum } from "./lib/open-album";
 import { $, applyState, setText } from "./lib/ui";
+import { clampView, FIT, TAP_SCALE, zoomAbout, type View } from "./lib/zoom";
 
 const root = $("v");
 const box = $<HTMLDialogElement>("v-box");
@@ -43,17 +44,24 @@ async function open(): Promise<void> {
     const t1 = performance.now();
     setStatus("Fetching the album…");
     const reader = await client.openFile(link.address);
-    album = await openAlbum(reader, link.key, SDK_LIMITS.maxRangeBytes);
+    const t2 = performance.now();
+    // Read in whole chunks: a read that crosses a chunk boundary fetches both chunks.
+    const chunk = Math.min(SDK_LIMITS.maxRangeBytes, firstChunkBytes(reader.size));
+    album = await openAlbum(reader, link.key, chunk);
+    const t3 = performance.now();
     showHeader(album);
     setStatus("Decrypting photos…");
     const thumbs = await readThumbnails(album);
     thumbUrls = thumbs.map((b) => URL.createObjectURL(new Blob([b as Uint8Array<ArrayBuffer>], { type: "image/jpeg" })));
     renderGrid(album.index.photos);
     setState("album");
-    const t2 = performance.now();
+    const t4 = performance.now();
     const timing = $("v-timing");
     timing.hidden = false;
-    setText(timing, `Opened in ${secs(t2 - t0)} (connecting ${secs(t1 - t0)}, album ${secs(t2 - t1)}).`);
+    setText(
+      timing,
+      `Opened in ${secs(t4 - t0)}: connecting ${secs(t1 - t0)}, finding the album ${secs(t2 - t1)}, first read ${secs(t3 - t2)}, thumbnails ${secs(t4 - t3)}. Album file ${formatBytes(reader.size)}.`,
+    );
     openFromHash();
   } catch (err) {
     showError(err);
@@ -72,12 +80,29 @@ function onProgress(e: ProgressEvent): void {
 }
 
 function showHeader(a: OpenAlbum): void {
-  const { title, photos } = a.index;
+  const { title, photos, credit } = a.index;
   setText($("v-title"), title);
   document.title = `${title} · Photonomi`;
-  const dates = photos.map((p) => p.taken?.slice(0, 10)).filter((d): d is string => Boolean(d)).sort();
+  const dates = photos.map((p) => { const d = photoDate(p); return d && localDay(d); }).filter((d): d is string => Boolean(d)).sort();
   const span = dates.length ? dateRange(dates[0]!, dates[dates.length - 1]!) : "";
   setText($("v-meta"), [`${photos.length} ${photos.length === 1 ? "photo" : "photos"}`, span].filter(Boolean).join(" · "));
+  const by = $("v-credit");
+  by.hidden = !credit;
+  setText(by, credit ? `Photos by ${credit}` : "");
+}
+
+/**
+ * When a photo was taken: the camera's wall-clock time, shown as the camera
+ * recorded it, or failing that the file's modified time in this time zone.
+ */
+function photoDate(p: AlbumPhoto): Date | undefined {
+  const d = p.taken ? new Date(p.taken.slice(0, 19)) : p.modified ? new Date(p.modified) : undefined;
+  return d && !Number.isNaN(d.getTime()) ? d : undefined;
+}
+
+/** "2025-08-18": the date's day in this time zone. */
+function localDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function dateRange(from: string, to: string): string {
@@ -140,10 +165,12 @@ function show(i: number): void {
   const photos = album.index.photos;
   current = (i + photos.length) % photos.length;
   const photo = photos[current]!;
+  resetView();
   // The thumbnail shows at once, sharpened by the preview when it arrives.
   boxImg.src = thumbUrls[current]!;
   boxImg.alt = photo.name;
-  const when = photo.taken ? new Date(photo.taken.slice(0, 19)).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+  const date = photoDate(photo);
+  const when = date ? date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
   setText($("v-caption"), [photo.name, when].filter(Boolean).join(" · "));
   const dl = $<HTMLButtonElement>("v-original");
   dl.hidden = !photo.original;
@@ -183,47 +210,166 @@ function show(i: number): void {
 }
 
 function close(): void {
+  if (fullscreenElement()) void (document.exitFullscreen?.() ?? fsDoc.webkitExitFullscreen?.());
   if (box.open) box.close();
 }
 
 box.addEventListener("close", () => {
   current = -1;
+  resetView();
+  box.classList.remove("chrome-hidden");
   history.replaceState(null, "", `#${location.hash.slice(1).split("/")[0]}`);
 });
 $("v-close").addEventListener("click", close);
 $("v-prev").addEventListener("click", () => show(current - 1));
 $("v-next").addEventListener("click", () => show(current + 1));
-box.addEventListener("click", (e) => {
-  if (swiped) {
-    swiped = false;
-    return;
-  }
-  if (e.target === box) close();
-});
 box.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") show(current - 1);
   else if (e.key === "ArrowRight") show(current + 1);
 });
 
-// Swipe or drag left and right: touch, mouse and pen.
-let startX: number | null = null;
-let swiped = false;
+// ------------------------------------------------------------------ gestures
+// One handler for mouse, touch and pen: swipe between photos, tap to hide or
+// show the controls, double-tap or pinch or wheel to zoom, drag to pan.
+
+let view: View = FIT;
+const pointers = new Map<number, { x: number; y: number }>();
+/** Where the current gesture started. */
+let gesture: { x: number; y: number; time: number; view: View; dist?: number; mid?: { x: number; y: number }; moved: boolean } | null = null;
+let lastTap = 0;
+let tapTimer: number | undefined;
 boxImg.draggable = false;
+
+function applyView(next: View, animate = false): void {
+  const r = boxImg.getBoundingClientRect();
+  view = clampView(next, r.width / view.scale, r.height / view.scale);
+  boxImg.style.transition = animate ? "transform 0.2s ease-out" : "none";
+  boxImg.style.transform = view.scale === 1 ? "" : `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+  box.classList.toggle("is-zoomed", view.scale > 1);
+}
+
+function resetView(): void {
+  view = FIT;
+  boxImg.style.transition = "none";
+  boxImg.style.transform = "";
+  box.classList.remove("is-zoomed");
+}
+
+/** A point relative to the centre of the image's box (unscaled). */
+function fromCentre(x: number, y: number): { x: number; y: number } {
+  const r = box.getBoundingClientRect();
+  return { x: x - (r.left + r.width / 2), y: y - (r.top + r.height / 2) };
+}
+
+const isControl = (t: EventTarget | null) => t instanceof Element && t.closest("button, figcaption") !== null;
+
 box.addEventListener("pointerdown", (e) => {
-  if (e.target instanceof HTMLButtonElement) return;
-  startX = e.clientX;
-  swiped = false;
-});
-box.addEventListener("pointerup", (e) => {
-  if (startX === null) return;
-  const dx = e.clientX - startX;
-  startX = null;
-  if (Math.abs(dx) > 50) {
-    swiped = true;
-    show(current + (dx < 0 ? 1 : -1));
+  if (isControl(e.target)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  box.setPointerCapture(e.pointerId);
+  const pts = [...pointers.values()];
+  if (pts.length === 1) {
+    gesture = { x: e.clientX, y: e.clientY, time: performance.now(), view, moved: false };
+  } else if (pts.length === 2) {
+    const [a, b] = pts as [{ x: number; y: number }, { x: number; y: number }];
+    gesture = { x: 0, y: 0, time: 0, view, dist: Math.hypot(a.x - b.x, a.y - b.y), mid: fromCentre((a.x + b.x) / 2, (a.y + b.y) / 2), moved: true };
   }
 });
-box.addEventListener("pointercancel", () => (startX = null));
+
+box.addEventListener("pointermove", (e) => {
+  if (!pointers.has(e.pointerId) || !gesture) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const pts = [...pointers.values()];
+  if (pts.length === 2 && gesture.dist && gesture.mid) {
+    const [a, b] = pts as [{ x: number; y: number }, { x: number; y: number }];
+    const mid = fromCentre((a.x + b.x) / 2, (a.y + b.y) / 2);
+    const scale = gesture.view.scale * (Math.hypot(a.x - b.x, a.y - b.y) / gesture.dist);
+    const zoomed = zoomAbout(gesture.view, scale, gesture.mid.x, gesture.mid.y);
+    applyView({ scale: zoomed.scale, x: zoomed.x + mid.x - gesture.mid.x, y: zoomed.y + mid.y - gesture.mid.y });
+  } else if (pts.length === 1) {
+    const dx = e.clientX - gesture.x;
+    const dy = e.clientY - gesture.y;
+    if (Math.hypot(dx, dy) > 8) gesture.moved = true;
+    // Zoomed in: drag to look around. At fit, the drag is a swipe, handled on release.
+    if (gesture.view.scale > 1) applyView({ ...gesture.view, x: gesture.view.x + dx, y: gesture.view.y + dy });
+  }
+});
+
+function endPointer(e: PointerEvent): void {
+  if (!pointers.delete(e.pointerId) || !gesture) return;
+  if (pointers.size > 0) {
+    // One finger lifted from a pinch: carry on as a drag from here.
+    const [p] = [...pointers.values()] as [{ x: number; y: number }];
+    gesture = { x: p.x, y: p.y, time: 0, view, moved: true };
+    return;
+  }
+  const g = gesture;
+  gesture = null;
+  if (e.type === "pointercancel") return;
+  const dx = e.clientX - g.x;
+  if (!g.moved && performance.now() - g.time < 300) return tapped(e.clientX, e.clientY);
+  if (g.view.scale === 1 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.clientY - g.y)) show(current + (dx < 0 ? 1 : -1));
+}
+box.addEventListener("pointerup", endPointer);
+box.addEventListener("pointercancel", endPointer);
+
+/** One tap shows or hides the controls; two quick taps zoom in or back out. */
+function tapped(x: number, y: number): void {
+  const now = performance.now();
+  if (now - lastTap < 300) {
+    clearTimeout(tapTimer);
+    lastTap = 0;
+    if (view.scale > 1) applyView(FIT, true);
+    else {
+      const p = fromCentre(x, y);
+      applyView(zoomAbout(FIT, TAP_SCALE, p.x, p.y), true);
+    }
+    return;
+  }
+  lastTap = now;
+  tapTimer = window.setTimeout(() => box.classList.toggle("chrome-hidden"), 300);
+}
+
+box.addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    const p = fromCentre(e.clientX, e.clientY);
+    applyView(zoomAbout(view, view.scale * Math.exp(-e.deltaY * 0.002), p.x, p.y));
+  },
+  { passive: false },
+);
+
+// ------------------------------------------------------------------ full screen
+
+type FullscreenTarget = HTMLElement & { webkitRequestFullscreen?: () => void };
+type FullscreenDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+const fsDoc = document as FullscreenDoc;
+const fsTarget = box as FullscreenTarget;
+const fsButton = $<HTMLButtonElement>("v-fullscreen");
+// iPhone Safari only allows video full screen; there the button stays hidden and pinch-zoom still works.
+fsButton.hidden = !(document.fullscreenEnabled || typeof fsTarget.webkitRequestFullscreen === "function");
+const fullscreenElement = () => document.fullscreenElement ?? fsDoc.webkitFullscreenElement ?? null;
+
+fsButton.addEventListener("click", () => {
+  if (fullscreenElement()) {
+    void (document.exitFullscreen?.() ?? fsDoc.webkitExitFullscreen?.());
+  } else if (box.requestFullscreen) {
+    void box.requestFullscreen({ navigationUI: "hide" }).catch(() => undefined);
+  } else {
+    fsTarget.webkitRequestFullscreen?.();
+  }
+});
+
+function onFullscreenChange(): void {
+  const on = fullscreenElement() === box;
+  box.classList.toggle("is-fullscreen", on);
+  // Full screen starts clean: tap to bring the controls back.
+  box.classList.toggle("chrome-hidden", on);
+  fsButton.setAttribute("aria-label", on ? "Exit full screen" : "Full screen");
+}
+document.addEventListener("fullscreenchange", onFullscreenChange);
+document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
 /** A link ending in /N opens photo N. */
 function openFromHash(): void {

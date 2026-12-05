@@ -4,6 +4,7 @@ import {
   CHUNK_BYTES,
   decryptIndex,
   estimateChunks,
+  firstChunkBytes,
   HEADER_BYTES,
   linkFragment,
   parseFragment,
@@ -66,6 +67,24 @@ describe("album file", () => {
     expect(a!.thumb[0]).toBe(0);
     expect(b!.thumb[0]).toBe(a!.thumb[1]);
     expect(a!.preview[0]).toBe(b!.thumb[0] + b!.thumb[1]);
+  });
+
+  it("stores an optional credit", async () => {
+    const key = await importAlbumKey(newAlbumKey());
+    const { blob, index } = await buildAlbumFile(key, "A", [photo(0)], undefined, "Photos by Sam");
+    expect(index.credit).toBe("Photos by Sam");
+    expect((await readBack(blob, key)).index.credit).toBe("Photos by Sam");
+    const { index: none } = await buildAlbumFile(key, "A", [photo(0)]);
+    expect("credit" in none).toBe(false);
+  });
+
+  it("keeps originals for some photos and not others", async () => {
+    const key = await importAlbumKey(newAlbumKey());
+    const photos = [photo(0), photo(1, false), photo(2)];
+    const { blob, index } = await buildAlbumFile(key, "Mixed", photos);
+    expect(index.photos.map((p) => Boolean(p.original))).toEqual([true, false, true]);
+    const back = await readBack(blob, key);
+    expect(await decryptSegment(key, back.seg(back.index.photos[2]!.original!), part.original(2))).toEqual(await photos[2]!.original!());
   });
 
   it("leaves originals out when asked", async () => {
@@ -146,5 +165,16 @@ describe("planPayment", () => {
     const plan = planPayment(1000 * mb);
     expect(plan).toMatchObject({ chunks: 242, mode: "merkle", billed: 256 });
     expect(plan.spareBytes).toBeGreaterThan(50 * mb);
+  });
+});
+
+describe("firstChunkBytes", () => {
+  it("is a third of a file smaller than three chunks", () => {
+    expect(firstChunkBytes(5_633_260)).toBe(1_877_753);
+  });
+
+  it("is one full chunk for larger files, never the SDK's 4 MiB read limit", () => {
+    expect(firstChunkBytes(180_000_000)).toBe(CHUNK_BYTES);
+    expect(firstChunkBytes(180_000_000)).toBeLessThan(4 * 1024 * 1024);
   });
 });

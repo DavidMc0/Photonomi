@@ -20,7 +20,10 @@
       <section id="b" class="card" data-state="build">
         <!-- Build: add photos, choose options, see the size -->
         <div data-show="build">
-          <label class="field">Album title <input id="b-title" type="text" maxlength="120" placeholder="Summer 2026" /></label>
+          <div class="fields">
+            <label class="field">Album title <input id="b-title" type="text" maxlength="120" placeholder="Summer 2026" /></label>
+            <label class="field">Photos by <span class="muted">(optional)</span> <input id="b-credit" type="text" maxlength="120" placeholder="Your name" autocomplete="name" /></label>
+          </div>
 
           <label id="b-drop" class="drop">
             <input id="b-files" type="file" accept="image/jpeg,image/png" multiple />
@@ -29,11 +32,11 @@
           <p id="b-working" class="muted small" hidden></p>
           <p id="b-skipped" class="problem small" hidden></p>
 
-          <ul id="b-grid" class="grid"></ul>
+          <ul id="b-grid" class="grid b-grid"></ul>
 
           <div id="b-summary" hidden>
             <fieldset class="options">
-              <label><input id="b-originals" type="checkbox" checked /> Include the original files (full quality, larger upload)</label>
+              <label><input id="b-originals" type="checkbox" checked /> Include the original files (full quality, larger upload). Untick a photo's "Original" box to share only its preview.</label>
               <label><input id="b-strip" type="checkbox" checked /> Remove location data from the originals</label>
               <p class="muted small">Thumbnails and previews never carry location or camera data: they're redrawn from the pixels.</p>
             </fieldset>

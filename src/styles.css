@@ -398,34 +398,49 @@ footer {
   background: rgb(0 0 0 / 0.85);
 }
 
+.lightbox {
+  overflow: hidden;
+}
+
 .lightbox figure {
   margin: 0;
   height: 100%;
-  display: flex;
-  flex-direction: column;
+  position: relative;
 }
 
+/* The photo always fills the screen; controls float over it and can be hidden with a tap. */
 .lightbox img {
-  flex: 1;
-  /* Let pointer drags swipe between photos instead of scrolling or dragging the image. */
-  touch-action: pan-y;
-  user-select: none;
-  -webkit-user-drag: none;
-  min-height: 0;
+  display: block;
   width: 100%;
+  height: 100%;
   object-fit: contain;
   border-radius: 0;
   max-height: none;
+  /* Every gesture (swipe, pinch, pan) is handled in script. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform-origin: center;
+  cursor: zoom-in;
+}
+
+.lightbox.is-zoomed img {
+  cursor: grab;
 }
 
 .lightbox figcaption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
   align-items: center;
   justify-content: space-between;
-  padding: 0.6rem 1rem;
+  padding: 2rem 1rem max(0.6rem, env(safe-area-inset-bottom));
   font-size: 0.9rem;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.7));
 }
 
 .lightbox .actions {
@@ -452,7 +467,8 @@ footer {
 }
 
 .lightbox .nav,
-.lightbox .close {
+.lightbox .close,
+.lightbox .fs {
   position: absolute;
   margin: 0;
   border: none;
@@ -475,8 +491,74 @@ footer {
   right: 0.5rem;
 }
 
-.lightbox .close {
-  top: 0.5rem;
-  right: 0.5rem;
+.lightbox .close,
+.lightbox .fs {
+  top: max(0.5rem, env(safe-area-inset-top));
   font-size: 1.6rem;
+}
+
+.lightbox .close {
+  right: 0.5rem;
+}
+
+.lightbox .fs {
+  right: 3.6rem;
+}
+
+.lightbox figcaption,
+.lightbox .nav,
+.lightbox .close,
+.lightbox .fs {
+  transition: opacity 0.2s;
+}
+
+.lightbox.chrome-hidden figcaption,
+.lightbox.chrome-hidden .nav,
+.lightbox.chrome-hidden .close,
+.lightbox.chrome-hidden .fs {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Arrows get in the way when zoomed; swipe and pan take over. */
+.lightbox.is-zoomed .nav {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.credit {
+  margin: -0.25rem 0 0;
+  font-style: italic;
+  color: var(--muted);
+}
+
+/* Builder grid: a square thumbnail with the "Original" toggle beneath. */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0 1rem;
+}
+
+.grid.b-grid li {
+  aspect-ratio: auto;
+  overflow: visible;
+  background: none;
+}
+
+.b-grid .thumb {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--line);
+}
+
+.b-grid .keep {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  cursor: pointer;
 }
