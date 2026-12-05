@@ -48,6 +48,8 @@
     </main>
 
     <dialog id="v-box" class="lightbox" aria-label="Photo">
+      <!-- A dialog can't go full screen itself, so this inner stage does. -->
+      <div id="v-stage" class="stage">
       <figure>
         <img id="v-img" alt="" />
         <figcaption>
@@ -63,6 +65,7 @@
       <button id="v-next" type="button" class="nav next" aria-label="Next photo">›</button>
       <button id="v-fullscreen" type="button" class="fs" aria-label="Full screen" hidden>⛶</button>
       <button id="v-close" type="button" class="close" aria-label="Close">×</button>
+      </div>
     </dialog>
 
     <script type="module" src="/src/viewer.ts"></script>

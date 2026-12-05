@@ -345,7 +345,8 @@ box.addEventListener(
 type FullscreenTarget = HTMLElement & { webkitRequestFullscreen?: () => void };
 type FullscreenDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
 const fsDoc = document as FullscreenDoc;
-const fsTarget = box as FullscreenTarget;
+// The Fullscreen API refuses a <dialog> element, so the stage inside it goes full screen.
+const fsTarget = $("v-stage") as FullscreenTarget;
 const fsButton = $<HTMLButtonElement>("v-fullscreen");
 // iPhone Safari only allows video full screen; there the button stays hidden and pinch-zoom still works.
 fsButton.hidden = !(document.fullscreenEnabled || typeof fsTarget.webkitRequestFullscreen === "function");
@@ -354,15 +355,17 @@ const fullscreenElement = () => document.fullscreenElement ?? fsDoc.webkitFullsc
 fsButton.addEventListener("click", () => {
   if (fullscreenElement()) {
     void (document.exitFullscreen?.() ?? fsDoc.webkitExitFullscreen?.());
-  } else if (box.requestFullscreen) {
-    void box.requestFullscreen({ navigationUI: "hide" }).catch(() => undefined);
+  } else if (fsTarget.requestFullscreen) {
+    fsTarget.requestFullscreen({ navigationUI: "hide" }).catch(() => {
+      fsButton.hidden = true;
+    });
   } else {
     fsTarget.webkitRequestFullscreen?.();
   }
 });
 
 function onFullscreenChange(): void {
-  const on = fullscreenElement() === box;
+  const on = fullscreenElement() === fsTarget;
   box.classList.toggle("is-fullscreen", on);
   // Full screen starts clean: tap to bring the controls back.
   box.classList.toggle("chrome-hidden", on);

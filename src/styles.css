@@ -402,6 +402,19 @@ footer {
   overflow: hidden;
 }
 
+/* Fills the dialog, and is what goes full screen. */
+.lightbox .stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #0b0b0a;
+}
+
+.lightbox .stage:fullscreen {
+  width: 100vw;
+  height: 100vh;
+}
+
 .lightbox figure {
   margin: 0;
   height: 100%;
