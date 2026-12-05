@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <!-- The album key lives in the URL fragment, which browsers never send to a server. Don't leak the page URL either. -->
+    <meta name="referrer" content="no-referrer" />
+    <title>Photonomi album</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header>
+        <p class="eyebrow">Photonomi</p>
+        <h1 id="v-title">Album viewer</h1>
+      </header>
+      <section class="card">
+        <p id="v-message"></p>
+        <button id="v-test" type="button" class="secondary">Test the connection to Autonomi</button>
+        <p id="v-result" class="muted small"></p>
+      </section>
+      <p class="muted small"><a href="../">Make your own album</a></p>
+    </main>
+    <script type="module" src="/src/viewer.ts"></script>
+  </body>
+</html>

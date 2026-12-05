@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Photonomi · private round trip</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header>
+        <p class="eyebrow"><a href="../">Photonomi</a> · developer test</p>
+        <h1>Private round trip</h1>
+        <p class="lede">
+          Upload one photo privately, paid from your browser wallet, then read it back from its DataMap, whole and by range.
+          The timings feed <code>FINDINGS.md</code>.
+        </p>
+      </header>
+
+      <section id="rt" class="card" data-state="pick">
+        <div data-show="pick">
+          <label class="drop">
+            <input id="rt-file" type="file" accept="image/jpeg,image/*" />
+            <span>Choose a photo</span>
+          </label>
+          <p id="rt-picked" class="muted"></p>
+          <button id="rt-start" type="button" disabled>Get the price</button>
+        </div>
+
+        <div data-show="busy">
+          <p id="rt-status" class="status"></p>
+          <div id="rt-bar" class="bar is-indeterminate"><div id="rt-bar-fill"></div></div>
+          <p id="rt-detail" class="muted small"></p>
+          <button id="rt-cancel" type="button" class="secondary">Cancel</button>
+        </div>
+
+        <div data-show="quote">
+          <p class="status">Storage price: <strong id="rt-price"></strong></p>
+          <p id="rt-quotes" class="muted small"></p>
+          <p class="muted small">Your wallet will usually ask twice: first to approve the ANT amount, then to pay. Paid once; reading is free.</p>
+          <p id="rt-problem" class="problem" hidden></p>
+          <button id="rt-pay" type="button">Connect wallet &amp; pay</button>
+          <button id="rt-quote-cancel" type="button" class="secondary">Cancel</button>
+        </div>
+
+        <div data-show="done">
+          <p class="status">Stored privately on Autonomi ✓</p>
+          <p id="rt-done-note" class="muted small"></p>
+          <button id="rt-done-save" type="button">Save .datamap</button>
+          <button id="rt-another" type="button" class="secondary">Upload another</button>
+        </div>
+
+        <div data-show="error">
+          <p id="rt-error" class="problem"></p>
+          <button id="rt-resume" type="button" hidden>Resume upload</button>
+          <button id="rt-again" type="button" class="secondary">Start over</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Read back</h2>
+        <p id="rt-read-status" class="muted" hidden></p>
+        <figure id="rt-image-wrap" hidden><img id="rt-image" alt="" /></figure>
+        <label class="inline-file">Read a <code>.datamap</code> file (free, no wallet): <input id="rt-datamap" type="file" accept=".datamap,application/octet-stream" /></label>
+        <div id="rt-saved" hidden>
+          <h3>Uploaded from this browser</h3>
+          <ul id="rt-saved-list" class="saved"></ul>
+        </div>
+      </section>
+
+      <section id="rt-results" class="card" hidden>
+        <h2>Measurements</h2>
+        <table><tbody id="rt-rows"></tbody></table>
+        <button id="rt-copy" type="button" class="secondary" data-copy-label="Copy as Markdown">Copy as Markdown</button>
+      </section>
+    </main>
+    <script type="module" src="/src/roundtrip.ts"></script>
+  </body>
+</html>

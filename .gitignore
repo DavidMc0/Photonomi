@@ -1,4 +1,12 @@
 node_modules/
 dist/
 .env*
+*.local
+.DS_Store
+
+# Local test photos and working documents (never published)
 /test-album/
+/Album */
+/Autonomi_Photo_Albums_Spec_pointer.md
+*.docx
+*.datamap
