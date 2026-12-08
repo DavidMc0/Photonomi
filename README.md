@@ -8,7 +8,7 @@ Built for the [Autonomi Build Jam](https://developers.autonomi.com/build-jam) (4
 - [Open the demo album](https://davidmc0.github.io/Photonomi/a/#AQt5eFv46MXDWiYqB5A4YVruI3aaIqOmXga3m8avfAg.FIMIDMLqTnzJ_amErCT2q4mvZFcxnQK1D-ECB2HPVnk) (174 MB, stored on Autonomi): opens in about 7–11 s on desktop and mobile.
 - [Make your own album](https://davidmc0.github.io/Photonomi/) (needs a wallet with ANT on Arbitrum One).
 
-> **Status: working prototype.** The builder and viewer work end to end on the live Autonomi network, on desktop and mobile browsers. Still to come: whole-album zip download, HEIC photos, and a way to decrypt an album outside the browser.
+> **Status: working prototype.** The builder and viewer work end to end on the live Autonomi network, on desktop and mobile browsers. Still to come: HEIC photos, and a way to decrypt an album outside the browser.
 
 ## What it does
 
@@ -22,8 +22,9 @@ Built for the [Autonomi Build Jam](https://developers.autonomi.com/build-jam) (4
 
 **Viewer** (`/a/#<address>.<key>`)
 - Thumbnail grid, then tap for a full-screen preview with swipe, pinch, double-tap and wheel zoom.
-- Download the original of any photo the uploader included.
+- Download the original of any photo the uploader included, or the whole album as one zip (originals where included, otherwise previews). On desktop Chrome and Edge the zip streams straight to disk; other browsers build it in memory first.
 - Shows the title, credit, dates, and a timing line for each step of the load.
+- Light and dark modes on every page, following the device until you choose.
 - Needs no wallet, no account and no download.
 
 ## How it works

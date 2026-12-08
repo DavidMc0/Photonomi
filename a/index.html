@@ -37,6 +37,23 @@
         </p>
       </section>
 
+      <!-- Whole album as a zip, in the Autonomirror download-button style -->
+      <section class="album-download" data-show="album">
+        <button id="v-zip" type="button" class="dl-button" title="Free to download. Served by the Autonomi network, not this site.">
+          <span class="dl-arrow" aria-hidden="true">⬇</span>
+          <span class="dl-text">
+            <span class="dl-main"><span id="v-zip-label">Download album</span><span id="v-zip-size" class="dl-size"></span></span>
+            <span class="dl-credit">
+              <svg aria-hidden="true" focusable="false" width="11" height="11" viewBox="0 0 150 150" fill="#e91337"><path d="M4 74A73 73 0 0 1 148.5 72L136 66A72 72 0 0 0 72 20C60 19 50 22 50 32V42C49 58 30 72 4 74Z"/><path fill-rule="evenodd" d="M49 76C72 56 118 44 149 74A73 73 0 0 1 34 136C26 120 30 96 49 76ZM114 95C90 100 72 114 76 129C104 131 127 120 127 100C126 96 120 94 114 95Z"/></svg>
+              <span>Powered by Autonomi</span>
+            </span>
+          </span>
+        </button>
+        <button id="v-zip-cancel" type="button" class="secondary small-button" hidden>Cancel</button>
+        <div id="v-zip-bar" class="bar" hidden><div></div></div>
+        <p id="v-zip-status" class="muted small"></p>
+      </section>
+
       <!-- Album -->
       <ul id="v-grid" class="grid" data-show="album"></ul>
 

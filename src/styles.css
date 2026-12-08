@@ -288,6 +288,109 @@ code {
   max-width: 64rem;
 }
 
+/* ---------------------------------------------------------------- album download button
+   The Autonomirror download-button format: Autonomi's navy, red and mint, the
+   label and size on one line and "Powered by Autonomi" under them. */
+
+:root {
+  --dl-bg: #ffffff;
+  --dl-text: #131c32;
+  --dl-border: #c5cdd7;
+  --dl-arrow: #e91337;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --dl-bg: #131c32;
+    --dl-text: #ffffff;
+    --dl-border: #232a59;
+    --dl-arrow: #97ffa0;
+  }
+}
+
+:root[data-theme="dark"] {
+  --dl-bg: #131c32;
+  --dl-text: #ffffff;
+  --dl-border: #232a59;
+  --dl-arrow: #97ffa0;
+}
+
+.album-download {
+  margin: 0 0 1.25rem;
+}
+
+.dl-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--dl-border);
+  background: var(--dl-bg);
+  color: var(--dl-text);
+  font: 600 15px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dl-button:hover:not(:disabled) {
+  border-color: var(--dl-arrow);
+}
+
+.dl-arrow {
+  color: var(--dl-arrow);
+}
+
+.dl-text {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dl-main {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.dl-size {
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.dl-credit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+.dl-credit svg {
+  flex: none;
+  display: block;
+}
+
+.dl-credit span {
+  opacity: 0.6;
+}
+
+.small-button {
+  padding: 0.3rem 0.8rem;
+  font-size: 0.9rem;
+  margin-left: 0.5rem;
+}
+
+.album-download .bar {
+  max-width: 24rem;
+}
+
+.album-download p {
+  margin: 0.35rem 0 0;
+}
+
 /* ---------------------------------------------------------------- viewer header */
 
 .page-head {

@@ -9,6 +9,7 @@ import { formatBytes } from "./lib/format";
 import { openAlbum, readOriginal, readPreview, readThumbnails, WrongKeyError, type OpenAlbum } from "./lib/open-album";
 import { bindThemeToggles } from "./lib/theme";
 import { $, applyState, setText } from "./lib/ui";
+import { albumZipPlan, ZipWriter, zipFileName } from "./lib/zip";
 import { clampView, FIT, TAP_SCALE, zoomAbout, type View } from "./lib/zoom";
 
 const root = $("v");
@@ -91,6 +92,7 @@ function showHeader(a: OpenAlbum): void {
   const by = $("v-credit");
   by.hidden = !credit;
   setText(by, credit ? `Photos by ${credit}` : "");
+  showZipButton(a);
 }
 
 /**
@@ -407,11 +409,134 @@ $("v-original").addEventListener("click", async () => {
   }
 });
 
+// ------------------------------------------------------------------ whole album as a zip
+
+const zipButton = $<HTMLButtonElement>("v-zip");
+const zipCancel = $<HTMLButtonElement>("v-zip-cancel");
+const zipBar = $("v-zip-bar");
+const zipStatus = $("v-zip-status");
+let zipping: AbortController | null = null;
+
+/** Above this, warn that a browser without a save picker holds the whole zip in memory. */
+const MEMORY_WARNING_BYTES = 300_000_000;
+
+type SaveTarget = { write(data: Uint8Array): Promise<void>; close(): Promise<void>; abort(): Promise<void> };
+type SavePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<{ createWritable(): Promise<SaveTarget> }>;
+
+function zipSummary(a: OpenAlbum): string {
+  const { items, previews } = albumZipPlan(a.index.photos);
+  const photos = `${items.length} ${items.length === 1 ? "photo" : "photos"}`;
+  if (previews === 0) return `A zip of all ${photos}, full quality.`;
+  if (previews === items.length) return `A zip of all ${photos}. This album was shared as previews, so they're up to 2048 pixels.`;
+  return `A zip of all ${photos}. ${previews} were shared as previews only (up to 2048 pixels); the rest are full quality.`;
+}
+
+function showZipButton(a: OpenAlbum): void {
+  zipButton.disabled = a.index.photos.length === 0;
+  const { size } = albumZipPlan(a.index.photos);
+  setText($("v-zip-size"), `· ${formatBytes(size, { compact: true })}`);
+  setText(zipStatus, zipSummary(a));
+}
+
+zipButton.addEventListener("click", () => void downloadZip());
+zipCancel.addEventListener("click", () => zipping?.abort(new DOMException("Download cancelled", "AbortError")));
+
+/** Settle with the promise, or reject as soon as the signal aborts. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
+async function downloadZip(): Promise<void> {
+  if (!album || zipping) return;
+  const a = album;
+  const { items, size } = albumZipPlan(a.index.photos);
+  const fileName = zipFileName(a.index.title);
+  const controller = (zipping = new AbortController());
+  const { signal } = controller;
+
+  // Ask where to save first, while the click still counts as a user action. With a
+  // save picker the zip streams to disk; without one it's built in memory.
+  let target: SaveTarget | null = null;
+  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  if (picker) {
+    try {
+      const handle = await picker({ suggestedName: fileName, types: [{ description: "Zip archive", accept: { "application/zip": [".zip"] } }] });
+      target = await handle.createWritable();
+    } catch (err) {
+      if ((err as { name?: string }).name === "AbortError") {
+        zipping = null;
+        return;
+      }
+      target = null; // Picker refused (e.g. no user activation): fall back to memory.
+    }
+  }
+  const parts: Uint8Array[] = [];
+  const zip = new ZipWriter(target ? (b) => target!.write(b) : (b) => void parts.push(b));
+
+  zipButton.disabled = true;
+  zipCancel.hidden = false;
+  zipBar.hidden = false;
+  const fill = zipBar.firstElementChild as HTMLElement;
+  fill.style.width = "0%";
+  const note = !target && size > MEMORY_WARNING_BYTES ? " Your browser keeps the whole zip in memory until it's saved, which can fail on a phone." : "";
+  setText($("v-zip-label"), "Downloading album…");
+  setText(zipStatus, `Starting…${note}`);
+
+  const fetchItem = (k: number): Promise<Uint8Array> => {
+    const it = items[k]!;
+    return it.original ? readOriginal(a, it.index) : readPreview(a, it.index);
+  };
+  let written = 0;
+  try {
+    // Fetch the next photo while this one is written.
+    let next: Promise<Uint8Array> | null = fetchItem(0);
+    for (let k = 0; k < items.length; k++) {
+      const bytes = await untilAborted(next!, signal);
+      next = k + 1 < items.length ? fetchItem(k + 1) : null;
+      next?.catch(() => undefined); // Reported when awaited; don't leave it unhandled if we stop first.
+      await zip.add(items[k]!.name, bytes, items[k]!.when);
+      written += items[k]!.size;
+      const pct = Math.min(100, Math.round((written / size) * 100));
+      fill.style.width = `${pct}%`;
+      setText(zipStatus, `Photo ${k + 1} of ${items.length} · ${pct}%${note}`);
+    }
+    await zip.finish();
+    if (target) {
+      await target.close();
+    } else {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob(parts as Uint8Array<ArrayBuffer>[], { type: "application/zip" }));
+      link.download = fileName;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    }
+    fill.style.width = "100%";
+    setText(zipStatus, `Saved ${fileName} ✓`);
+  } catch (err) {
+    await target?.abort().catch(() => undefined);
+    const info = describeError(err);
+    setText(zipStatus, info.cancelled ? "Download cancelled." : `Download failed: ${info.message}`);
+  } finally {
+    parts.length = 0;
+    if (zipping === controller) zipping = null;
+    zipButton.disabled = false;
+    zipCancel.hidden = true;
+    zipBar.hidden = true;
+    setText($("v-zip-label"), "Download album");
+  }
+}
+
 // A different album pasted into the same tab.
 window.addEventListener("hashchange", () => {
   const key = location.hash.slice(1).split("/")[0];
   if (album && previousKey === key) return;
   previousKey = key;
+  zipping?.abort(new DOMException("Download cancelled", "AbortError"));
   for (const url of thumbUrls) URL.revokeObjectURL(url);
   for (const p of previews.values()) void p.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
   previews.clear();
