@@ -1,25 +1,44 @@
 # Photonomi
 
-Private photo albums on the [Autonomi](https://autonomi.com) network. Drop in your photos, pay once from your own wallet, and share a link. The album is encrypted on Autonomi, and anyone with the link can open it in a normal browser, for free.
+Private photo albums on the [Autonomi](https://autonomi.com) network. Drop in your photos, pay once from your own wallet, and share a link. The album is encrypted before it leaves your browser, and anyone with the link can open it in a normal browser, for free, with nothing to install.
 
 Built for the [Autonomi Build Jam](https://developers.autonomi.com/build-jam) (4–9 December 2026), Remaster path: a pay-once, private-by-default alternative to monthly gallery and photo-cloud subscriptions.
 
-> **Status: work in progress.** The builder and viewer are being built during jam week. Today the repo has the project scaffold and a private round-trip test page.
+**Try it:** https://davidmc0.github.io/Photonomi/
+
+> **Status: working prototype.** The builder and viewer work end to end on the live Autonomi network, on desktop and mobile browsers. Still to come: whole-album zip download, HEIC photos, and a way to decrypt an album outside the browser.
+
+## What it does
+
+**Builder** ([`/`](https://davidmc0.github.io/Photonomi/))
+- Add JPEG or PNG photos. They're sorted by the date they were taken (or the file's date if a photo has none).
+- Makes a 400 px thumbnail and a 2048 px preview of each photo in the browser. You choose, per photo, whether to include the full-quality original as well.
+- Removes location (GPS) data before upload, and flags photos that had it. Optional album title and "Photos by" credit.
+- Shows the storage price, then you pay once, in ANT on Arbitrum One, from a browser wallet such as MetaMask.
+- Gives you the share link and a recovery file (link, address and key as JSON). It also remembers the albums you've made in this browser.
+- If an upload fails partway, **Resume** carries on without paying again (as long as the tab stays open).
+
+**Viewer** (`/a/#<address>.<key>`)
+- Thumbnail grid, then tap for a full-screen preview with swipe, pinch, double-tap and wheel zoom.
+- Download the original of any photo the uploader included.
+- Shows the title, credit, dates, and a timing line for each step of the load.
+- Needs no wallet, no account and no download.
 
 ## How it works
 
-- Every photo is uploaded **privately**: it is self-encrypted in your browser, and its DataMap (the key to read it) never goes on the network.
-- An album is the original photos, one thumbnail pack and a few preview packs, plus a private album index that holds every DataMap.
-- The share link carries the album's key only in the URL fragment (after `#`), which browsers never send to a server. There is no Photonomi server at all: the pages are static files, and the browser talks to Autonomi nodes directly.
-- Uploaders pay once, in ANT on Arbitrum One, from a browser wallet such as MetaMask. Viewers pay nothing and need no wallet.
-- Location data (GPS) is removed from thumbnails and previews before upload.
+- **One encrypted file per album.** The builder makes a random 256-bit key and encrypts the album's index, thumbnails, previews and originals, each as its own AES-256-GCM segment. It stores the result as one upload on Autonomi, so one album needs one payment. Storage nodes only ever see ciphertext.
+- **The key stays in the link.** The share link is `/a/#<address>.<key>`. Everything after `#` stays in the browser and is never sent to any server. There is no Photonomi server at all: the pages are static files on GitHub Pages, and the browser talks to Autonomi nodes directly over WebRTC.
+- **Fast first view.** The index and thumbnails sit at the start of the file, so the viewer's first range read usually returns the whole grid. Previews and originals are fetched by range when they're opened.
+- **Anyone with the link can see the album.** Treat the link like a key: whoever has it can open the album, and it can't be revoked.
+
+The file layout and link format are documented in [`src/lib/album.ts`](src/lib/album.ts). Measurements from the live network (connect times, range reads vs whole downloads, how storage is priced) are in [FINDINGS.md](FINDINGS.md).
 
 ## Pages
 
 | Path | What it is |
 | --- | --- |
-| `/` | Album builder (in progress) |
-| `/a/#<key>` | Album viewer (in progress) |
+| `/` | Album builder |
+| `/a/#<address>.<key>` | Album viewer (open `/a/` with no link to test the connection) |
 | `/test/` | Developer test: upload one photo privately, read it back whole and by range, and record timings |
 
 ## Develop
@@ -33,9 +52,11 @@ npm test        # unit tests (Vitest)
 npm run build   # type-check and build to dist/
 ```
 
-Uploading needs a browser wallet with ANT and a little ETH on Arbitrum One. Reading needs neither.
+Pushes to `main` deploy to GitHub Pages ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
 
-Built on [`@withautonomi/ant-browser-sdk`](https://github.com/WithAutonomi/ant-browser-sdk), which connects the browser straight to Autonomi nodes over WebRTC.
+Uploading needs a browser wallet with ANT and a little ETH on Arbitrum One. Viewing needs neither.
+
+Built on [`@withautonomi/ant-browser-sdk`](https://github.com/WithAutonomi/ant-browser-sdk) 0.1.5, which connects the browser straight to Autonomi nodes over WebRTC.
 
 ## Licence
 
