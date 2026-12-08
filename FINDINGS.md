@@ -77,6 +77,35 @@ So the sweet spots are **just under 255 MB, just under 520 MB, and 1 GB**. Just 
 - Packing the whole album into **one upload** gives one payment, uses chunks fully, and lets big albums reach Merkle mode.
 - The builder can show where an album sits against the sweet spots, and suggest dropping a photo or switching mode when it's just over one.
 
+## Demo album upload, 2026-12-08
+
+All of the test album as one upload from the hosted builder: a 174.1 MB album file, 46 records.
+
+**First attempt, then two failed resumes (Brave, Windows):**
+1. The upload ran to 45 of 46 records, then failed: `partial upload: 45/46 stored, 1 failed: remote PUT rejected for a684208a…: storage failed: chunk storage operation failed (UPLOAD_FAILED)`. The node was reached and refused the write, so this was a problem on the node's side, not a WebRTC reachability problem. The progress bar sat at 45 of 46 for several minutes before the error appeared.
+2. Resume, a few minutes later, failed before payment: `insufficient peers: Witnessed close group lookup failed before payment … could not connect to any WebRtcDirect seed: WebRTC endpoint is in the failed-connection cache` (× 7, one per seed). Every seed was in the page client's failed-connection cache, so the client gave up without trying any of them.
+3. Resume after waiting about 5 more minutes failed the same way. The cache hadn't cleared.
+
+The resumes reused the same client, which still had every seed in its failed-connection cache. The builder's Resume now closes the client and opens a new one first (commit `bf19414`), but the open tab still had the old code. A reload loses the recovery handle and the album's key, so the 45 stored records and their payment were lost: **the album was paid for twice**.
+
+**Second, fresh upload:** after a reload, it went through first time with no retry.
+
+**Lessons:**
+- One rejected PUT out of 46 is enough to fail an upload, so Resume has to be dependable. It should start from a fresh client (done), and it should be tested against a real failure.
+- A failed upload's recovery only lives in the tab. The SDK saves upload and payment checkpoints in IndexedDB, but they only help if the same bytes can be rebuilt, and the album key is random and only in memory. If the builder saved the key (and the photo choices) locally until the upload finished, a reload could rebuild the same album file and resume from the checkpoint instead of paying again.
+- Large uploads should warn, before they start, not to close or reload the tab until the upload finishes.
+
+## Demo album viewer timings
+
+The viewer's timing line, opening the demo album (174.1 MB, GitHub Pages).
+
+| Device | Browser | Opened in | Connecting | Finding the album | First read | Thumbnails |
+| --- | --- | --- | --- | --- | --- | --- |
+| Windows PC | Brave | 7.1 s | 1.2 s | 3.9 s | 2.0 s | 0.0 s |
+
+- The thumbnails took no time because the first read already contained the index and every thumbnail, which is the point of putting them at the start of the file.
+- "Finding the album" (fetching the album file's DataMap from its address) took the longest share of the 7.1 s, more than connecting and the first read together.
+
 ## Runs
 
 ### Round trip, 2026-12-05 18:01 UTC
