@@ -14,7 +14,7 @@ import {
 } from "@withautonomi/ant-browser-sdk";
 import { buildAlbumFile, HEADER_BYTES, linkFragment, planPayment, type PhotoInput, type PaymentPlan } from "./lib/album";
 import { toBase64Url } from "./lib/bytes";
-import { describeError, getClient } from "./lib/client";
+import { closeClient, describeError, getClient } from "./lib/client";
 import { importAlbumKey, newAlbumKey, SEGMENT_OVERHEAD } from "./lib/crypto";
 import { readExif, stripGps, type ExifInfo } from "./lib/exif";
 import { formatAnt, formatBytes } from "./lib/format";
@@ -441,6 +441,10 @@ async function pay(): Promise<void> {
 $("b-resume").addEventListener("click", () => {
   const retained = recovery;
   if (!retained) return;
+  // Start from a fresh client: after a long failed attempt, the old one can have
+  // every seed in its failed-connection cache and give up at once. Recovery
+  // handles survive close() and resume on a new client in the same page.
+  closeClient();
   void upload((client, options) => client.resumeUpload(retained, options));
 });
 $("b-back").addEventListener("click", () => {
