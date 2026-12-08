@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-antnet/
 .env*
 *.local
 .DS_Store

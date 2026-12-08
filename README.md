@@ -57,6 +57,8 @@ npm run build   # type-check and build to dist/
 
 Pushes to `main` deploy to GitHub Pages ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
 
+Photonomi is also built as a demo site for [Antnet](https://antnet.autonomirror.com/), which loads it from the Autonomi network itself: `npm run build:antnet`. See [antnet/README.md](antnet/README.md).
+
 Uploading needs a browser wallet with ANT and a little ETH on Arbitrum One. Viewing needs neither.
 
 Built on [`@withautonomi/ant-browser-sdk`](https://github.com/WithAutonomi/ant-browser-sdk) 0.1.5, which connects the browser straight to Autonomi nodes over WebRTC.

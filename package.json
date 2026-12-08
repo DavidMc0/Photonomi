@@ -9,6 +9,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "build:antnet": "tsc && vite build --mode antnet",
+    "preview:antnet": "vite preview --mode antnet",
     "test": "vitest run"
   },
   "dependencies": {
