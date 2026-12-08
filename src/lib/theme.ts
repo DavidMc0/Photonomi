@@ -36,19 +36,28 @@ export function toggleTheme(storage: Pick<Storage, "setItem"> = localStorage): T
   return next;
 }
 
-/** Wire a toggle button: its icon shows the theme it switches to. */
-export function bindThemeToggle(button: HTMLButtonElement): void {
+/** Fired on window when the theme changes, so every toggle on the page relabels. */
+const CHANGED = "photonomi:theme";
+
+/** Wire every [data-theme-toggle] button on the page: each icon shows the theme it switches to. */
+export function bindThemeToggles(root: ParentNode = document): void {
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]")];
   const label = (): void => {
     const other = currentTheme() === "dark" ? "light" : "dark";
-    button.textContent = other === "dark" ? "☾" : "☀";
-    button.setAttribute("aria-label", `Switch to ${other} mode`);
-    button.title = `Switch to ${other} mode`;
+    for (const button of buttons) {
+      button.textContent = other === "dark" ? "☾" : "☀";
+      button.setAttribute("aria-label", `Switch to ${other} mode`);
+      button.title = `Switch to ${other} mode`;
+    }
   };
   label();
-  button.addEventListener("click", () => {
-    toggleTheme();
-    label();
-  });
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      toggleTheme();
+      window.dispatchEvent(new Event(CHANGED));
+    });
+  }
+  window.addEventListener(CHANGED, label);
   // Follow a system change while no choice is saved.
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", label);
 }

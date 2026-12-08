@@ -21,6 +21,7 @@ import { formatAnt, formatBytes } from "./lib/format";
 import { renderVersions } from "./lib/images";
 import { readProgress } from "./lib/progress";
 import { loadAlbums, saveAlbum, type SavedAlbum } from "./lib/saved";
+import { bindThemeToggles } from "./lib/theme";
 import { $, applyState, bindCopy, setText } from "./lib/ui";
 
 type WalletModule = typeof import("./lib/wallet");
@@ -41,6 +42,8 @@ interface Photo {
   /** Upload the original file as well as the thumbnail and preview. */
   original: boolean;
 }
+
+bindThemeToggles();
 
 const root = $("b");
 const titleInput = $<HTMLInputElement>("b-title");

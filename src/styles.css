@@ -8,6 +8,14 @@
   --accent: #2f5d50;
   --accent-text: #ffffff;
   --problem: #a3341f;
+  /* Full-screen photo view */
+  --lb-bg: #f6f5f2;
+  --lb-fg: #1d1c1a;
+  --lb-control: rgb(255 255 255 / 0.7);
+  --lb-control-fg: #1d1c1a;
+  --lb-shade: rgb(246 245 242 / 0.9);
+  --lb-line: #8a877f;
+  --lb-backdrop: rgb(246 245 242 / 0.9);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
 }
@@ -24,6 +32,13 @@
     --accent: #7fb8a5;
     --accent-text: #10201b;
     --problem: #f08a73;
+    --lb-bg: #0b0b0a;
+    --lb-fg: #eee;
+    --lb-control: rgb(0 0 0 / 0.45);
+    --lb-control-fg: #fff;
+    --lb-shade: rgb(0 0 0 / 0.7);
+    --lb-line: #777;
+    --lb-backdrop: rgb(0 0 0 / 0.85);
   }
 }
 
@@ -37,6 +52,13 @@
   --accent: #7fb8a5;
   --accent-text: #10201b;
   --problem: #f08a73;
+  --lb-bg: #0b0b0a;
+  --lb-fg: #eee;
+  --lb-control: rgb(0 0 0 / 0.45);
+  --lb-control-fg: #fff;
+  --lb-shade: rgb(0 0 0 / 0.7);
+  --lb-line: #777;
+  --lb-backdrop: rgb(0 0 0 / 0.85);
 }
 
 :root[data-theme="light"] {
@@ -434,12 +456,12 @@ footer {
   margin: 0;
   padding: 0;
   border: none;
-  background: #0b0b0a;
-  color: #eee;
+  background: var(--lb-bg);
+  color: var(--lb-fg);
 }
 
 .lightbox::backdrop {
-  background: rgb(0 0 0 / 0.85);
+  background: var(--lb-backdrop);
 }
 
 .lightbox {
@@ -451,7 +473,7 @@ footer {
   position: relative;
   width: 100%;
   height: 100%;
-  background: #0b0b0a;
+  background: var(--lb-bg);
 }
 
 .lightbox .stage:fullscreen {
@@ -497,7 +519,7 @@ footer {
   justify-content: space-between;
   padding: 2rem 1rem max(0.6rem, env(safe-area-inset-bottom));
   font-size: 0.9rem;
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.7));
+  background: linear-gradient(transparent, var(--lb-shade));
 }
 
 .lightbox .actions {
@@ -507,8 +529,8 @@ footer {
 }
 
 .lightbox .actions button {
-  color: #eee;
-  border-color: #777;
+  color: var(--lb-fg);
+  border-color: var(--lb-line);
   margin: 0;
 }
 
@@ -520,23 +542,22 @@ footer {
   margin: 0;
   padding: 0.3rem 0.7rem;
   border-radius: 6px;
-  background: rgb(0 0 0 / 0.6);
+  background: var(--lb-control);
 }
 
 .lightbox .nav,
-.lightbox .close,
-.lightbox .fs {
-  position: absolute;
+.lightbox .top button {
   margin: 0;
   border: none;
-  background: rgb(0 0 0 / 0.45);
-  color: #fff;
+  background: var(--lb-control);
+  color: var(--lb-control-fg);
   font-size: 2rem;
   line-height: 1;
   padding: 0.4rem 0.8rem;
 }
 
 .lightbox .nav {
+  position: absolute;
   top: 45%;
 }
 
@@ -548,31 +569,32 @@ footer {
   right: 0.5rem;
 }
 
-.lightbox .close,
-.lightbox .fs {
+.lightbox .top {
+  position: absolute;
   top: max(0.5rem, env(safe-area-inset-top));
-  font-size: 1.6rem;
-}
-
-.lightbox .close {
   right: 0.5rem;
+  display: flex;
+  gap: 0.5rem;
 }
 
-.lightbox .fs {
-  right: 3.6rem;
+.lightbox .top button {
+  font-size: 1.6rem;
+  min-width: 3rem;
+}
+
+.lightbox .top .theme {
+  font-size: 1.3rem;
 }
 
 .lightbox figcaption,
 .lightbox .nav,
-.lightbox .close,
-.lightbox .fs {
+.lightbox .top {
   transition: opacity 0.2s;
 }
 
 .lightbox.chrome-hidden figcaption,
 .lightbox.chrome-hidden .nav,
-.lightbox.chrome-hidden .close,
-.lightbox.chrome-hidden .fs {
+.lightbox.chrome-hidden .top {
   opacity: 0;
   pointer-events: none;
 }

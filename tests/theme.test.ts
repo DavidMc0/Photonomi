@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { applyTheme, bindThemeToggle, currentTheme, THEME_KEY, toggleTheme } from "../src/lib/theme";
+import { applyTheme, bindThemeToggles, currentTheme, THEME_KEY, toggleTheme } from "../src/lib/theme";
 
 afterEach(() => {
   applyTheme(null);
@@ -23,13 +23,16 @@ describe("theme", () => {
     expect(currentTheme()).toBe("light");
   });
 
-  it("labels the button with the theme it switches to", () => {
+  it("labels every toggle with the theme it switches to, and keeps them in step", () => {
     applyTheme("light");
-    const button = document.createElement("button");
-    bindThemeToggle(button);
-    expect(button.getAttribute("aria-label")).toBe("Switch to dark mode");
-    button.click();
+    document.body.innerHTML = "<button data-theme-toggle></button><button data-theme-toggle></button>";
+    const [a, b] = document.querySelectorAll("button");
+    bindThemeToggles();
+    expect(a!.getAttribute("aria-label")).toBe("Switch to dark mode");
+    a!.click();
     expect(currentTheme()).toBe("dark");
-    expect(button.getAttribute("aria-label")).toBe("Switch to light mode");
+    expect(a!.getAttribute("aria-label")).toBe("Switch to light mode");
+    expect(b!.getAttribute("aria-label")).toBe("Switch to light mode");
+    expect(b!.textContent).toBe("☀");
   });
 });

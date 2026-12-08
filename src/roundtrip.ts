@@ -22,6 +22,7 @@ import { describeError, getClient } from "./lib/client";
 import { formatAnt, formatBytes } from "./lib/format";
 import { readProgress } from "./lib/progress";
 import { loadSaved, savePrivateUpload, type SavedPrivateUpload } from "./lib/saved";
+import { bindThemeToggles } from "./lib/theme";
 import { $, applyState, bindCopy, setText } from "./lib/ui";
 
 type WalletModule = typeof import("./lib/wallet");
@@ -33,6 +34,8 @@ type AttemptOptions = { payment: PaymentProvider; signal: AbortSignal; onProgres
 type Attempt = (client: AutonomiClient, options: AttemptOptions) => Promise<Result>;
 
 const RANGE_BYTES = 64 * 1024;
+
+bindThemeToggles();
 
 const root = $("rt");
 const fileInput = $<HTMLInputElement>("rt-file");

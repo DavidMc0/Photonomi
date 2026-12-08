@@ -4,11 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Photonomi · private photo albums on Autonomi</title>
+    <!-- Apply a saved light/dark choice before the page paints, so it doesn't flash. -->
+    <script>
+      try {
+        var t = localStorage.getItem("photonomi.theme");
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
     <main class="page wide">
-      <header>
+      <header class="page-head">
+        <button type="button" class="secondary theme-toggle" data-theme-toggle></button>
         <p class="eyebrow">Photonomi</p>
         <h1>Private photo albums, paid once</h1>
         <p class="lede">
