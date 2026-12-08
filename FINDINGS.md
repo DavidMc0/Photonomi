@@ -103,7 +103,7 @@ The viewer's timing line, opening the demo album (174.1 MB, GitHub Pages).
 | --- | --- | --- | --- | --- | --- | --- |
 | Windows PC | Brave | 7.1 s | 1.2 s | 3.9 s | 2.0 s | 0.0 s |
 | Mac | Safari | 10.6 s | 1.3 s | 6.9 s | 2.3 s | 0.0 s |
-| Android phone | not noted | 10.7 s | 1.2 s | 7.0 s | 2.6 s | 0.0 s |
+| Android phone | Brave | 10.7 s | 1.2 s | 7.0 s | 2.6 s | 0.0 s |
 
 - The thumbnails took no time because the first read already contained the index and every thumbnail, which is the point of putting them at the start of the file.
 - Connecting (1.2–1.3 s) and the first read (2.0–2.6 s) were about the same everywhere.
