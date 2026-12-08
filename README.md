@@ -4,7 +4,9 @@ Private photo albums on the [Autonomi](https://autonomi.com) network. Drop in yo
 
 Built for the [Autonomi Build Jam](https://developers.autonomi.com/build-jam) (4–9 December 2026), Remaster path: a pay-once, private-by-default alternative to monthly gallery and photo-cloud subscriptions.
 
-**Try it:** https://davidmc0.github.io/Photonomi/
+**Try it:**
+- [Open the demo album](https://davidmc0.github.io/Photonomi/a/#AQt5eFv46MXDWiYqB5A4YVruI3aaIqOmXga3m8avfAg.FIMIDMLqTnzJ_amErCT2q4mvZFcxnQK1D-ECB2HPVnk) (174 MB, stored on Autonomi): opens in about 7–11 s on desktop and mobile.
+- [Make your own album](https://davidmc0.github.io/Photonomi/) (needs a wallet with ANT on Arbitrum One).
 
 > **Status: working prototype.** The builder and viewer work end to end on the live Autonomi network, on desktop and mobile browsers. Still to come: whole-album zip download, HEIC photos, and a way to decrypt an album outside the browser.
 

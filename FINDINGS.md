@@ -102,9 +102,13 @@ The viewer's timing line, opening the demo album (174.1 MB, GitHub Pages).
 | Device | Browser | Opened in | Connecting | Finding the album | First read | Thumbnails |
 | --- | --- | --- | --- | --- | --- | --- |
 | Windows PC | Brave | 7.1 s | 1.2 s | 3.9 s | 2.0 s | 0.0 s |
+| Mac | Safari | 10.6 s | 1.3 s | 6.9 s | 2.3 s | 0.0 s |
+| Android phone | not noted | 10.7 s | 1.2 s | 7.0 s | 2.6 s | 0.0 s |
 
 - The thumbnails took no time because the first read already contained the index and every thumbnail, which is the point of putting them at the start of the file.
-- "Finding the album" (fetching the album file's DataMap from its address) took the longest share of the 7.1 s, more than connecting and the first read together.
+- Connecting (1.2–1.3 s) and the first read (2.0–2.6 s) were about the same everywhere.
+- "Finding the album" (`openFile(address)`, which fetches the album file's DataMap) is the slow step: 3.9–7.0 s, and about two-thirds of the total on Mac and Android. It's the first thing to look at to make albums open faster.
+- Full screen works on Android (Brave, Chrome), Windows (Brave) and Mac (Safari).
 
 ## Runs
 
