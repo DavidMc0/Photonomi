@@ -31,7 +31,7 @@ Same photo (5.6 MB, 3 chunks of about 1.9 MB), read on three devices. Both read-
 
 ## Cold connect by device
 
-From the hosted viewer's "Test the connection" button (`/a/`), GitHub Pages, 2026-12-05.
+From a "Test the connection" button in an early version of the hosted viewer (`/a/`), GitHub Pages, 2026-12-05. The button was removed when the full viewer replaced that page; the viewer's timing line now reports the connect time for every album it opens.
 
 | Device | Browser | Network | Cold connect |
 | --- | --- | --- | --- |

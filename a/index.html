@@ -7,11 +7,19 @@
     <!-- The album key lives in the URL fragment, which browsers never send to a server. Don't leak the page URL either. -->
     <meta name="referrer" content="no-referrer" />
     <title>Photonomi album</title>
+    <!-- Apply a saved light/dark choice before the page paints, so it doesn't flash. -->
+    <script>
+      try {
+        var t = localStorage.getItem("photonomi.theme");
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
     <main id="v" class="page wide" data-state="loading">
-      <header>
+      <header class="page-head">
+        <button id="v-theme" type="button" class="secondary theme-toggle"></button>
         <p class="eyebrow"><a href="../">Photonomi</a></p>
         <h1 id="v-title">Opening album…</h1>
         <p id="v-meta" class="muted"></p>

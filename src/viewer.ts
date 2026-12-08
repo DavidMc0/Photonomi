@@ -7,12 +7,14 @@ import { firstChunkBytes, parseFragment, type AlbumPhoto } from "./lib/album";
 import { describeError, getClient } from "./lib/client";
 import { formatBytes } from "./lib/format";
 import { openAlbum, readOriginal, readPreview, readThumbnails, WrongKeyError, type OpenAlbum } from "./lib/open-album";
+import { bindThemeToggle } from "./lib/theme";
 import { $, applyState, setText } from "./lib/ui";
 import { clampView, FIT, TAP_SCALE, zoomAbout, type View } from "./lib/zoom";
 
 const root = $("v");
 const box = $<HTMLDialogElement>("v-box");
 const boxImg = $<HTMLImageElement>("v-img");
+bindThemeToggle($<HTMLButtonElement>("v-theme"));
 
 let album: OpenAlbum | null = null;
 let thumbUrls: string[] = [];

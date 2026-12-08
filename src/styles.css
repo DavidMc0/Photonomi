@@ -12,8 +12,10 @@
   line-height: 1.5;
 }
 
+/* Dark follows the system unless the page has a saved choice in data-theme
+   (the album page's light/dark toggle). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #161614;
     --card: #20201d;
     --text: #ecebe7;
@@ -23,6 +25,22 @@
     --accent-text: #10201b;
     --problem: #f08a73;
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161614;
+  --card: #20201d;
+  --text: #ecebe7;
+  --muted: #a19e97;
+  --line: #34332f;
+  --accent: #7fb8a5;
+  --accent-text: #10201b;
+  --problem: #f08a73;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 * {
@@ -246,6 +264,32 @@ code {
 
 .page.wide {
   max-width: 64rem;
+}
+
+/* ---------------------------------------------------------------- viewer header */
+
+.page-head {
+  position: relative;
+  padding-right: 3rem;
+}
+
+.theme-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border-radius: 50%;
+  border-color: var(--line);
+  color: var(--text);
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.theme-toggle:hover {
+  border-color: var(--accent);
 }
 
 .field {
