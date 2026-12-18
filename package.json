@@ -14,7 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@withautonomi/ant-browser-sdk": "0.1.5",
+    "@withautonomi/ant-browser-sdk": "0.2.0",
     "ethers": "6.17.0"
   },
   "devDependencies": {

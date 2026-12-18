@@ -7,7 +7,7 @@ Agreed 2026-10-14. For the Build Jam (4–9 Dec 2026) the priorities, hosting an
 
 - **Goal:** thin end-to-end on the live network. Album builder and viewer, private uploads, private album index, share links of the form `/a/#<index key>`, thumbnail grid loaded by range reads.
 - **Payment:** browser wallet (MetaMask, ANT plus ETH for gas on Arbitrum One), reusing Autonomirror's wallet code. The wallet is funded. No Stripe or treasury server yet.
-- **Stack:** Vite + TypeScript, `@withautonomi/ant-browser-sdk` 0.1.5 (updated 2026-12-05 from 0.1.2; 0.1.5 supports private uploads and range reads on private files). Helpers copied from `C:\Autonomirror`, not shared.
+- **Stack:** Vite + TypeScript, `@withautonomi/ant-browser-sdk` 0.2.0 (updated 2026-12-18 from 0.1.5, and 2026-12-05 from 0.1.2; 0.1.5 added private uploads and range reads on private files). Helpers copied from `C:\Autonomirror`, not shared.
 - **Licence:** open source, same as Autonomirror (MIT OR Apache-2.0).
 - **Test data:** a JPEG test album, provided by David at the start of the next session.
 - **HEIC:** left out for now (no test files). Add later with a WASM decoder once there are HEIC samples.
