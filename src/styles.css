@@ -525,6 +525,16 @@ code {
   border-bottom: 1px solid var(--line);
 }
 
+.account button {
+  margin: 0;
+}
+
+/* Each way to pay, laid out as if it weren't wrapped, so its button sits beside Cancel. */
+#b-family,
+#b-wallet {
+  display: contents;
+}
+
 .link-row {
   display: flex;
   gap: 0.5rem;
