@@ -607,13 +607,19 @@ describe("finishing an album after the page closed", () => {
   });
 
   it("closed while asking to pay, before the gateway heard: looks it up, then offers a new price", async () => {
-    gateway.offline.add("/v1/payments");
     await openConnected();
     await startToFamilyPrice();
+    // The request never arrives, and the closed page never hears back or tries again.
+    const asked = vi.fn();
+    vi.stubGlobal("fetch", (input: string, init: RequestInit) => {
+      if (!input.endsWith("/v1/payments")) return gateway.fetch(input, init);
+      asked();
+      return new Promise(() => undefined);
+    });
     click("b-family-pay");
-    await vi.waitFor(() => expect(gateway.count("POST /v1/payments")).toBe(1));
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce());
+    vi.stubGlobal("fetch", gateway.fetch);
     await reload();
-    gateway.offline.clear();
     button("Finish saving").click();
     await reaches("error");
     expect(text("b-error")).toMatch(/no record of this payment/);
