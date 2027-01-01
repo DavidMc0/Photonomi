@@ -21,6 +21,14 @@
         </p>
       </header>
 
+      <!-- Albums whose upload was interrupted, kept in this browser -->
+      <section id="b-unfinished" class="card" hidden>
+        <h2>Finish saving your album</h2>
+        <p class="muted small">This browser kept a copy of each album that wasn't fully saved. You won't pay again for anything that's already paid for.</p>
+        <ul id="b-unfinished-list" class="saved"></ul>
+        <p id="b-unfinished-note" class="problem small" role="status" hidden></p>
+      </section>
+
       <section id="b" class="card" data-state="build">
         <!-- Family account: only shown once this browser is connected to a Family Gateway -->
         <div id="b-account" class="account small" hidden>
@@ -68,6 +76,7 @@
 
         <!-- Quote: the network's price, then pay -->
         <div data-show="quote">
+          <p id="b-copy-warning" class="problem small" hidden></p>
           <fieldset id="b-payer" class="options" hidden>
             <legend>Pay with</legend>
             <label><input type="radio" name="b-payer" value="family" checked /> Family account</label>

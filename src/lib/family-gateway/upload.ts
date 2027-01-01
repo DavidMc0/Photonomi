@@ -1,15 +1,20 @@
 /** One album being saved with a Family account: its payments, what's been agreed, and what to do when something fails. */
 import type { ManualPaymentRequest, PaymentProvider } from "@withautonomi/ant-browser-sdk";
 import type { FamilyGateway } from "./client";
-import { GatewayError, problemText } from "./errors";
+import { GatewayError, problemOf, problemText } from "./errors";
+import type { PaymentStage, UploadProgress } from "../recovery/record";
 import type { Money } from "./money";
 import { familyPayment, paymentId, paymentRequest, type PaymentOutcome } from "./payment";
-import type { Member } from "./protocol";
-import { agree, askAgain, decide, newSpending, paymentFailed, type Offer, type Spending } from "./spending";
+import type { GatewayErrorCode, Member, Preview } from "./protocol";
+import { agree, askAgain, decide, isPaidInFull, paymentFailed, type Offer, type Spending } from "./spending";
 
 export type PriceCheck =
   /** Within what the member already agreed to. */
   | { readonly action: "pay" }
+  /** A payment the gateway had no record of has turned up, so this one isn't needed. */
+  | { readonly action: "already-paid" }
+  /** These prices can't be used any more, so new ones are needed. */
+  | { readonly action: "new-price"; readonly code: GatewayErrorCode }
   | Question;
 
 /** A price the member has to agree to before anything is paid. */
@@ -28,20 +33,29 @@ export interface Question {
 export class FamilyUpload {
   readonly payment: PaymentProvider;
   #spending: Spending;
-  #outcome: PaymentOutcome | null = null;
+  #outcome: PaymentOutcome | null;
+  #missing: string | null;
   /** The last question the member said yes to. */
   #agreed: Pick<Question, "paymentId" | "retryOf"> | null = null;
 
   constructor(
     private readonly gateway: FamilyGateway,
-    albumBytes: number,
+    { spending, payment, missing }: Pick<UploadProgress, "spending" | "payment" | "missing">,
+    private readonly onConfirmed: () => void = () => undefined,
   ) {
-    this.#spending = newSpending(albumBytes);
+    // Nothing agreed before the page closed still counts.
+    this.#spending = askAgain(spending);
+    this.#missing = missing?.paymentId ?? null;
+    this.#outcome = this.#outcomeOf(payment);
     this.payment = familyPayment({
       gateway,
       retryOf: (id) => (this.#agreed?.paymentId === id ? this.#agreed.retryOf : null),
       onOutcome: (outcome) => {
         this.#outcome = outcome;
+        if (outcome.status === "confirmed") {
+          this.#missing = null;
+          this.onConfirmed();
+        }
         if (outcome.status === "refused" || outcome.status === "reverted") this.#spending = paymentFailed(this.#spending);
       },
     });
@@ -52,6 +66,15 @@ export class FamilyUpload {
     return this.#outcome;
   }
 
+  get spending(): Spending {
+    return this.#spending;
+  }
+
+  /** The whole album has been paid for once already. */
+  get paidInFull(): boolean {
+    return isPaidInFull(this.#spending);
+  }
+
   /** Approved so far, less failed payments. Null if nothing has been. */
   get paid(): Money | null {
     return this.#spending.spent?.minorUnits ? this.#spending.spent : null;
@@ -59,7 +82,17 @@ export class FamilyUpload {
 
   /** Price the next group of quotes, and see whether it's already agreed. Spends nothing. */
   async check({ network, quotes }: Pick<ManualPaymentRequest, "network" | "quotes">): Promise<PriceCheck> {
-    const { price, retryOf } = await this.gateway.preview(paymentRequest(network, quotes));
+    if (await this.missingPaymentFound()) return { action: "already-paid" };
+    let preview: Preview;
+    try {
+      preview = await this.gateway.preview(paymentRequest(network, quotes));
+    } catch (err) {
+      const problem = problemOf(err);
+      if (problem?.kind !== "refused" || (problem.code !== "quote_expired" && problem.code !== "quote_invalid")) throw err;
+      this.#outcome = { status: "refused", code: problem.code };
+      return { action: "new-price", code: problem.code };
+    }
+    const { price, retryOf } = preview;
     // Trying a failed payment again always needs a yes, even within what was already agreed.
     const decision = decide(retryOf === null ? this.#spending : askAgain(this.#spending), price, quotes.length);
     if (decision.action === "pay") {
@@ -78,15 +111,44 @@ export class FamilyUpload {
     this.#agreed = { paymentId, retryOf };
   }
 
+  /**
+   * Look again for a payment the gateway had no record of. It may have been on its way, and by
+   * now the gateway would allow another one for the same album.
+   */
+  async missingPaymentFound(): Promise<boolean> {
+    if (this.#missing === null) return false;
+    try {
+      const { status } = await this.gateway.payment(this.#missing);
+      return status !== "reverted";
+    } catch (err) {
+      if (problemOf(err)?.kind === "not_found") return false;
+      throw err;
+    }
+  }
+
+  /** What was just agreed was never sent. */
+  notPaid(): void {
+    this.#spending = paymentFailed(this.#spending);
+  }
+
   /** Before resuming: nothing more is paid without asking. */
   askAgain(): void {
     this.#spending = askAgain(this.#spending);
   }
 
-  /** Before uploading the album again from the beginning, once its latest payment has definitely failed. */
+  /** Before getting new prices, once the latest payment has failed or the gateway has no record of it. */
   startAgain(): void {
+    if (this.#outcome?.status === "not_found") {
+      this.#missing = this.#outcome.paymentId;
+      this.#spending = paymentFailed(this.#spending);
+    }
     this.askAgain();
-    this.#outcome = this.paid ? { status: "confirmed" } : null;
+    this.#outcome = this.#outcomeOf("none");
+  }
+
+  #outcomeOf(payment: PaymentStage): PaymentOutcome | null {
+    if (payment === "asked") return { status: "unknown" };
+    return payment === "confirmed" || this.paid ? { status: "confirmed" } : null;
   }
 }
 
@@ -96,9 +158,9 @@ export interface FailureView {
   /**
    * resume: carry on with the upload, which pays for nothing twice.
    * check: look up a payment whose outcome isn't known.
-   * new-price: nothing was taken for the last payment, so fresh prices are safe.
+   * new-price: nothing was taken for the last payment, as far as anyone knows, so fresh prices are safe.
    */
-  readonly next: "resume" | "check" | "new-price" | "none";
+  readonly next: "resume" | "check" | "new-price";
   /** Leaving would lose track of a payment that may have been made. */
   readonly canLeave: boolean;
 }
@@ -110,11 +172,11 @@ export function failureView(outcome: PaymentOutcome | null, { connection }: { co
     case "reverted":
       return { text: "The payment didn't go through, and nothing was taken for it. You can get a new price and try again with the same album.", next: "new-price", canLeave: true };
     case "not_found":
-      return { text: "Your Family account has no record of a payment for this album, so it hasn't been saved. Go back and start again.", next: "none", canLeave: true };
+      return { text: "Your Family account has no record of this payment, so nothing was taken for it. You can get a new price. We'll check for the payment again before taking another.", next: "new-price", canLeave: true };
     case "unknown":
-      return { text: "We don't know yet whether the payment went through. Keep this page open, wait a minute, then check again. You won't be charged twice.", next: "check", canLeave: false };
+      return { text: "We don't know yet whether the payment went through. Wait a minute, then check again. You won't be charged twice.", next: "check", canLeave: false };
     case "confirmed":
-      return { text: "Your album isn't fully saved yet. Keep this page open and resume the upload. You won't pay again for anything that's already paid for.", next: "resume", canLeave: true };
+      return { text: "Your album isn't fully saved yet. Resume the upload to finish it. You won't pay again for anything that's already paid for.", next: "resume", canLeave: true };
     case undefined:
       return {
         text: connection
