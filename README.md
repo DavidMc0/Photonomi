@@ -61,7 +61,7 @@ Photonomi is also built as a demo site for [Antnet](https://antnet.autonomirror.
 
 Uploading needs a browser wallet with ANT and a little ETH on Arbitrum One. Viewing needs neither.
 
-Built on [`@withautonomi/ant-browser-sdk`](https://github.com/WithAutonomi/ant-browser-sdk) 0.1.5, which connects the browser straight to Autonomi nodes over WebRTC.
+Built on [`@withautonomi/ant-browser-sdk`](https://github.com/WithAutonomi/ant-browser-sdk) 0.2.0, which connects the browser straight to Autonomi nodes over WebRTC.
 
 ## Licence
 
