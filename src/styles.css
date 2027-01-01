@@ -514,6 +514,35 @@ code {
   max-width: 28rem;
 }
 
+.about {
+  margin-top: 0.75rem;
+}
+.about summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.account button {
+  margin: 0;
+}
+
+/* Each way to pay, laid out as if it weren't wrapped, so its button sits beside Cancel. */
+#b-family,
+#b-wallet {
+  display: contents;
+}
+
 .link-row {
   display: flex;
   gap: 0.5rem;

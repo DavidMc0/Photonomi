@@ -16,12 +16,35 @@
         <p class="eyebrow">Photonomi</p>
         <h1>Private photo albums, paid once</h1>
         <p class="lede">
-          Drop in your photos, pay once from your own wallet, and share a link. The album is encrypted in your browser before
-          it's stored on Autonomi, and anyone with the link can open it in a normal browser, for free.
+          Drop in your photos, pay once, and share a link. Pay from your own wallet, or with a family account if someone in
+          your family has set one up. The album is encrypted in your browser before it's stored on Autonomi, and anyone with
+          the link can open it in a normal browser, for free.
         </p>
+        <details class="about small">
+          <summary>What's a family account?</summary>
+          <p>
+            Someone in your family runs a gateway that pays for your storage, up to an allowance they set. You don't need any
+            crypto. To join, open the invite link they send you. Saved albums are permanent: they can't be changed or deleted.
+          </p>
+        </details>
       </header>
 
+      <!-- Albums whose upload was interrupted, kept in this browser -->
+      <section id="b-unfinished" class="card" hidden>
+        <h2>Finish saving your album</h2>
+        <p class="muted small">This browser kept a copy of each album that wasn't fully saved. You won't pay again for anything that's already paid for.</p>
+        <ul id="b-unfinished-list" class="saved"></ul>
+        <p id="b-unfinished-note" class="problem small" role="status" hidden></p>
+      </section>
+
       <section id="b" class="card" data-state="build">
+        <!-- Family account: only shown once this browser is connected to a Family Gateway -->
+        <div id="b-account" class="account small" hidden>
+          <span id="b-account-text"></span>
+          <button id="b-disconnect" type="button" class="secondary small-button" data-show="build done">Disconnect</button>
+        </div>
+        <p id="b-account-note" class="muted small" role="status" hidden></p>
+
         <!-- Build: add photos, choose options, see the size -->
         <div data-show="build">
           <div class="fields">
@@ -61,11 +84,26 @@
 
         <!-- Quote: the network's price, then pay -->
         <div data-show="quote">
-          <p class="status">Storage price: <strong id="b-price"></strong></p>
-          <p id="b-price-detail" class="muted small"></p>
-          <p class="muted small">Paid once, from your wallet, in ANT on Arbitrum One. Your wallet will usually ask twice: first to approve the amount, then to pay. Viewing the album is free.</p>
-          <p id="b-problem" class="problem" hidden></p>
-          <button id="b-pay" type="button">Connect wallet &amp; pay</button>
+          <p id="b-copy-warning" class="problem small" hidden></p>
+          <fieldset id="b-payer" class="options" hidden>
+            <legend>Pay with</legend>
+            <label><input type="radio" name="b-payer" value="family" checked /> Family account</label>
+            <label><input type="radio" name="b-payer" value="wallet" /> Own wallet</label>
+          </fieldset>
+          <div id="b-family" hidden>
+            <p class="status">Price: <strong id="b-family-price"></strong></p>
+            <p id="b-family-detail" class="muted small"></p>
+            <p id="b-family-warning">Saved albums can't be deleted. Anyone with the album link can view them.</p>
+            <p id="b-family-problem" class="problem" hidden></p>
+            <button id="b-family-pay" type="button">Save album</button>
+          </div>
+          <div id="b-wallet">
+            <p class="status">Storage price: <strong id="b-price"></strong></p>
+            <p id="b-price-detail" class="muted small"></p>
+            <p class="muted small">Paid once, from your wallet, in ANT on Arbitrum One. Your wallet will usually ask twice: first to approve the amount, then to pay. Viewing the album is free.</p>
+            <p id="b-problem" class="problem" hidden></p>
+            <button id="b-pay" type="button">Connect wallet &amp; pay</button>
+          </div>
           <button id="b-quote-cancel" type="button" class="secondary">Cancel</button>
         </div>
 
@@ -90,6 +128,7 @@
         <div data-show="error">
           <p id="b-error" class="problem"></p>
           <button id="b-resume" type="button" hidden>Resume upload</button>
+          <button id="b-retry" type="button" hidden>Get a new price</button>
           <button id="b-back" type="button" class="secondary">Back to the album</button>
         </div>
       </section>

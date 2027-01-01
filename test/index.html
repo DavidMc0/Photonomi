@@ -78,7 +78,32 @@
         <table><tbody id="rt-rows"></tbody></table>
         <button id="rt-copy" type="button" class="secondary" data-copy-label="Copy as Markdown">Copy as Markdown</button>
       </section>
+
+      <section id="price-check" class="card">
+        <h2>Price spread</h2>
+        <p class="muted small">
+          Large albums are priced 64 records at a time, and the rest is estimated from the first group. This prices the same
+          made-up album several times to see how far later groups differ. It only fetches prices, needs no wallet, and can't pay.
+        </p>
+        <p>
+          <label>Groups <input id="pc-groups" type="number" min="2" max="8" value="3" /></label>
+          <label>Rounds <input id="pc-rounds" type="number" min="1" max="20" value="4" /></label>
+          <label>Minutes between rounds <input id="pc-minutes" type="number" min="1" max="60" value="3" /></label>
+        </p>
+        <button id="pc-start" type="button">Measure prices</button>
+        <button id="pc-stop" type="button" class="secondary" hidden>Stop</button>
+        <p id="pc-status" class="muted small" role="status"></p>
+        <div id="pc-results" hidden>
+          <table>
+            <thead><tr><th>Round</th><th>Time</th><th>Group</th><th>Records</th><th>Price per record</th></tr></thead>
+            <tbody id="pc-rows"></tbody>
+          </table>
+          <p id="pc-summary"></p>
+          <button id="pc-copy" type="button" class="secondary" data-copy-label="Copy as Markdown">Copy as Markdown</button>
+        </div>
+      </section>
     </main>
     <script type="module" src="/src/roundtrip.ts"></script>
+    <script type="module" src="/src/price-check.ts"></script>
   </body>
 </html>

@@ -2,7 +2,7 @@
   "name": "photonomi",
   "private": true,
   "version": "0.0.0",
-  "description": "Private photo albums on the Autonomi network: pay once from your own wallet, share a link, view free in any browser.",
+  "description": "Private photo albums on the Autonomi network: pay once from your own wallet or a family account, share a link, view free in any browser.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "scripts": {

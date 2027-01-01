@@ -88,6 +88,22 @@ export function walletPayment(): PaymentProvider {
   });
 }
 
+/**
+ * Looks up a payment already sent, on the chain. It connects the wallet to do that, but can never
+ * ask it to pay.
+ */
+export function walletRecovery(): PaymentProvider {
+  const provider = walletPayment();
+  const neverPay = () => Promise.reject(new Error("This only looks payments up"));
+  const { recover, recoverMerkle } = provider;
+  return {
+    pay: neverPay,
+    payMerkle: neverPay,
+    ...(recover ? { recover: async (network, ...rest) => (await connectWallet(network), recover(network, ...rest)) } : {}),
+    ...(recoverMerkle ? { recoverMerkle: async (network, ...rest) => (await connectWallet(network), recoverMerkle(network, ...rest)) } : {}),
+  };
+}
+
 /** True when the user declined a wallet prompt (EIP-1193 4001, or ethers' ACTION_REJECTED), however deeply wrapped. */
 export function isUserRejection(err: unknown): boolean {
   for (let e = err, depth = 0; e && typeof e === "object" && depth < 8; depth++) {
