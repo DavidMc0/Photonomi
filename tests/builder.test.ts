@@ -102,6 +102,19 @@ async function startToFamilyPrice(): Promise<void> {
   await vi.waitFor(() => expect(el<HTMLButtonElement>("b-family-pay").disabled).toBe(false));
 }
 
+describe("the introduction", () => {
+  it("covers both ways to pay, and explains a family account without jargon", () => {
+    const intro = document.querySelector(".page-head")!;
+    expect(intro.querySelector(".lede")!.textContent).toMatch(/your own wallet, or with a family account/);
+    const about = intro.querySelector("details")!;
+    expect(about.open).toBe(false);
+    expect(about.querySelector("summary")!.textContent).toBe("What's a family account?");
+    const explanation = about.querySelector("p")!.textContent!;
+    for (const point of [/runs a gateway/, /allowance/, /don't need any\s+crypto/, /invite link/, /permanent/]) expect(explanation).toMatch(point);
+    expect(explanation).not.toMatch(CRYPTO_TERMS);
+  });
+});
+
 describe("without a Family account", () => {
   it("looks and works as it always has", async () => {
     await openPage();
@@ -110,7 +123,9 @@ describe("without a Family account", () => {
     await reaches("quote");
     expect(el("b-payer").hidden).toBe(true);
     expect(el("b-family").hidden).toBe(true);
-    expect(visibleText()).not.toContain("Family account");
+    expect(visibleText(el("b"))).not.toContain("Family account");
+    expect(el("b-unfinished").hidden).toBe(true);
+    expect(el("b-copy-warning").hidden).toBe(true);
     expect(text("b-price")).toBe("0.0000000000000018 ANT");
     expect(text("b-price-detail")).toMatch(/^1 photos, .*, 6 storage quotes\.$/);
     click("b-pay");

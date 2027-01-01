@@ -514,6 +514,14 @@ code {
   max-width: 28rem;
 }
 
+.about {
+  margin-top: 0.75rem;
+}
+.about summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
 .account {
   display: flex;
   flex-wrap: wrap;
