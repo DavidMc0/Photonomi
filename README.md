@@ -20,6 +20,13 @@ Built for the [Autonomi Build Jam](https://developers.autonomi.com/build-jam) (4
 - Gives you the share link and a recovery file (link, address and key as JSON). It also remembers the albums you've made in this browser.
 - If an upload fails partway, **Resume** carries on without paying again (as long as the tab stays open).
 
+**Family account** (optional, not yet tried with a live gateway)
+- Someone who runs a Family Gateway can pay for a family member's albums, within an allowance. Opening Photonomi from the gateway's page connects this browser; the line at the top then shows what's left.
+- The price screen offers **Family account**, priced in pounds, beside **Own wallet**. Without a connection, nothing changes.
+- Large albums are paid for in groups of up to 64 chunks, and each group is priced only once the last is paid. You agree an estimate and a limit, and Photonomi asks again before going over it.
+- Albums started while connected always use single payments, because the gateway can't make Merkle ones. Paying for a large one from your own wallet instead can mean several wallet payments rather than one.
+- The connection is kept in this browser's storage. Anything else served from the same web origin could read it.
+
 **Viewer** (`/a/#<address>.<key>`)
 - Thumbnail grid, then tap for a full-screen preview with swipe, pinch, double-tap and wheel zoom.
 - Download the original of any photo the uploader included, or the whole album as one zip (originals where included, otherwise previews). On desktop Chrome and Edge the zip streams straight to disk; other browsers build it in memory first.
@@ -35,6 +42,8 @@ Built for the [Autonomi Build Jam](https://developers.autonomi.com/build-jam) (4
 - **Anyone with the link can see the album.** Treat the link like a key: whoever has it can open the album, and it can't be revoked.
 
 The file layout and link format are documented in [`src/lib/album.ts`](src/lib/album.ts). Measurements from the live network (connect times, range reads vs whole downloads, how storage is priced) are in [FINDINGS.md](FINDINGS.md).
+
+The Family Gateway's requests and replies are in [`src/lib/family-gateway/protocol.ts`](src/lib/family-gateway/protocol.ts), and the rules that stop a payment being made twice are in [`payment.ts`](src/lib/family-gateway/payment.ts) beside it.
 
 ## Pages
 
@@ -54,6 +63,8 @@ npm run dev     # local dev server
 npm test        # unit tests (Vitest)
 npm run build   # type-check and build to dist/
 ```
+
+The Family account tests use an in-memory gateway, [`tests/support/mock-gateway.ts`](tests/support/mock-gateway.ts), so they never spend anything.
 
 Pushes to `main` deploy to GitHub Pages ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
 

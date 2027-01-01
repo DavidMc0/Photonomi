@@ -36,3 +36,12 @@ Replaces "every photo is a private upload" and the wrapper-chunk link from the B
 - Why: each upload is a separate payment with two wallet prompts and at least 3 chunks; Merkle batches bill the next power of two of chunks (see `FINDINGS.md`); and the browser SDK can't store a single raw chunk, so the wrapper chunk wasn't possible.
 - The web viewer decrypts in the browser, so viewers still need nothing but the link. Trade-off: the native `ant` client can download the album file but not decrypt it; a recovery tool can do that later.
 - File layout and link format: `src/lib/album.ts`.
+
+## Decision, 2027-01-01: Family account beside Own wallet
+
+A Family Gateway, built separately, can pay for albums through `/v1` of its app interface.
+
+- **Single payments while connected.** The payment mode is fixed when an upload starts, before anyone chooses who pays, so it's `single` whenever a Family account is connected.
+- **An estimate and a cap.** The estimate takes the first group's price per record for the records still to come, and the cap adds 25% to that part only. Logic: `src/lib/family-gateway/spending.ts`.
+- **A new price means a new upload of the same encrypted file.** SDK 0.2.0's `reconcileFailedUploadPayment()` keeps the old quotes for up to a day, and the gateway names payments after their quotes, so it would return the same failed payment.
+- **Left for later:** finishing an upload after a page reload, and moving to a dedicated origin.
