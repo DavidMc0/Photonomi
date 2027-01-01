@@ -249,14 +249,18 @@ const nextPowerOfTwo = (n: number): number => 2 ** Math.ceil(Math.log2(n));
 
 /** How an upload of this size would be paid for, choosing single payment when Merkle padding would waste too much. */
 export function planPayment(bytes: number): PaymentPlan {
-  const chunks = estimateChunks(bytes);
-  const capacity = (billed: number) => Math.max(0, (billed - CHUNK_OVERHEAD) * CHUNK_BYTES - bytes);
-  if (chunks < MERKLE_THRESHOLD) {
-    return { chunks, mode: "single", billed: chunks, spareBytes: capacity(chunks) };
-  }
+  const single = planSinglePayment(bytes);
+  const { chunks } = single;
+  if (chunks < MERKLE_THRESHOLD) return single;
   const padded = nextPowerOfTwo(chunks);
-  if (padded / chunks > MAX_MERKLE_WASTE) {
-    return { chunks, mode: "single", billed: chunks, spareBytes: capacity(chunks) };
-  }
-  return { chunks, mode: "merkle", billed: padded, spareBytes: capacity(padded) };
+  if (padded / chunks > MAX_MERKLE_WASTE) return single;
+  return { chunks, mode: "merkle", billed: padded, spareBytes: spareBytes(padded, bytes) };
 }
+
+/** The same, for payers that only make single payments, such as a Family account. */
+export function planSinglePayment(bytes: number): PaymentPlan {
+  const chunks = estimateChunks(bytes);
+  return { chunks, mode: "single", billed: chunks, spareBytes: spareBytes(chunks, bytes) };
+}
+
+const spareBytes = (billed: number, bytes: number): number => Math.max(0, (billed - CHUNK_OVERHEAD) * CHUNK_BYTES - bytes);
