@@ -7,11 +7,12 @@
  */
 import { estimateChunks } from "../album";
 import type { Money } from "./money";
+import { isRecord, parseMoney } from "./protocol";
 
 /** The SDK's largest group of records in one single-mode payment. */
 export const RECORDS_PER_PAYMENT = 64;
 /** Room in the cap above the estimate for groups not yet priced. Prices vary between storage nodes. */
-const MARGIN_PERCENT = 25;
+export const MARGIN_PERCENT = 25;
 
 export interface Spending {
   /** Records the whole album is expected to need. */
@@ -41,6 +42,20 @@ export interface Offer {
 export type Decision = { readonly action: "pay"; readonly spending: Spending } | { readonly action: "ask"; readonly offer: Offer };
 
 export const newSpending = (albumBytes: number): Spending => ({ records: estimateChunks(albumBytes), groups: 0, spent: null, latest: 0, cap: null });
+
+/** Spending saved with an unfinished album, or null if it's damaged. What was agreed lasts only until the page closes, so there's no cap. */
+export function parseSpending(value: unknown): Spending | null {
+  if (!isRecord(value)) return null;
+  const { records, groups, latest } = value;
+  const spent = value.spent === null ? null : parseMoney(value.spent);
+  if (!isCount(records) || !isCount(groups) || !isCount(latest) || (spent === null && (value.spent !== null || latest > 0)) || latest > (spent?.minorUnits ?? 0)) return null;
+  return { records, groups, spent, latest, cap: null };
+}
+
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+/** Every part of the album has been paid for once, so a further payment is more than it should have needed. */
+export const isPaidInFull = ({ records, groups, spent }: Spending): boolean => Boolean(spent?.minorUnits) && groups * RECORDS_PER_PAYMENT >= records;
 
 /** Whether the next group, at this price for this many quotes, can be paid for without asking. */
 export function decide(spending: Spending, price: Money, quotes: number): Decision {
