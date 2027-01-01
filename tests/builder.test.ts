@@ -685,6 +685,19 @@ describe("finishing an album after the page closed", () => {
     expect(text("b-family-detail")).toMatch(/£0.02 of this has already been paid.*this is a further payment/);
   });
 
+  it("leaves an album alone while another tab is saving it", async () => {
+    await openConnected();
+    await startToFamilyPrice();
+    await reload();
+    vi.stubGlobal("navigator", { locks: { request: async (_name: string, _options: LockOptions, work: (lock: null) => void) => work(null) } });
+    button("Finish saving").click();
+    await vi.waitFor(() => expect(text("b-unfinished-note")).toMatch(/being saved in another tab/));
+    expect(sdk.uploads).toHaveLength(1);
+    button("Delete").click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(kept()).toBe(1);
+  });
+
   it("won't carry on without the Family account that was paying", async () => {
     sdk.closeAt = "submitted";
     await openConnected();
