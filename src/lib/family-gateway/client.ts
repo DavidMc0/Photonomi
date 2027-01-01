@@ -1,8 +1,7 @@
 /** Requests to a Family Gateway. Every failure is a GatewayError. */
-import type { Money } from "./money";
 import type { Connection } from "./connection";
 import { GatewayError } from "./errors";
-import { parseCapabilities, parseErrorCode, parseMember, parsePayment, parsePreview, parseToken, PROTOCOL_VERSION, type Member, type Payment, type PaymentRequest } from "./protocol";
+import { parseCapabilities, parseErrorCode, parseMember, parsePayment, parsePreview, parseToken, PROTOCOL_VERSION, type Member, type Payment, type PaymentRequest, type Preview } from "./protocol";
 
 /** Long enough for the gateway to check a full set of quotes. */
 const TIMEOUT_MS = 60_000;
@@ -10,7 +9,7 @@ const TIMEOUT_MS = 60_000;
 export interface FamilyGateway {
   me(): Promise<Member>;
   /** Price a set of quotes. Spends and reserves nothing. */
-  preview(request: PaymentRequest): Promise<Money>;
+  preview(request: PaymentRequest): Promise<Preview>;
   /** Pay. Repeating the same request returns the original payment. */
   pay(request: PaymentRequest): Promise<Payment>;
   /** Look a payment up. Never sends one. */

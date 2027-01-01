@@ -8,7 +8,7 @@
 import { createPaymentSubmission, type PaymentNetwork, type PaymentProvider, type VerifiedStorageQuote } from "@withautonomi/ant-browser-sdk";
 import { sha256Hex } from "../bytes";
 import type { FamilyGateway } from "./client";
-import { GatewayError } from "./errors";
+import { isTemporary, paymentAfter, problemOf } from "./errors";
 import { PROTOCOL_VERSION, type GatewayErrorCode, type Payment, type PaymentRequest } from "./protocol";
 
 /** How the latest payment stands. The SDK turns errors into text on some paths, so this is reported separately. */
@@ -19,7 +19,7 @@ export type PaymentOutcome =
   /** Sent, but it failed on the network and nothing was spent from the allowance. */
   | { readonly status: "reverted" }
   /** Looked up later, and the gateway has no record of it. */
-  | { readonly status: "not_found" }
+  | { readonly status: "not_found"; readonly paymentId: string }
   /** It may or may not have been paid. Never pay again in this state. */
   | { readonly status: "unknown" };
 
@@ -33,6 +33,8 @@ export class FamilyPaymentError extends Error {
 export interface FamilyPaymentOptions {
   readonly gateway: FamilyGateway;
   readonly onOutcome: (outcome: PaymentOutcome) => void;
+  /** The reverted payment that a payment would retry, if the member has agreed to that. */
+  readonly retryOf?: (paymentId: string) => string | null;
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
@@ -42,8 +44,18 @@ const POLL_MS = 1500;
 /** About three minutes. Arbitrum usually confirms in seconds. */
 const MAX_POLLS = 120;
 
-export function paymentRequest({ chainId, paymentTokenAddress, paymentVaultAddress }: PaymentNetwork, quotes: readonly VerifiedStorageQuote[]): PaymentRequest {
-  return { protocolVersion: PROTOCOL_VERSION, paymentType: "single", network: { chainId, paymentTokenAddress, paymentVaultAddress }, quotes };
+export function paymentRequest(
+  { chainId, paymentTokenAddress, paymentVaultAddress }: PaymentNetwork,
+  quotes: readonly VerifiedStorageQuote[],
+  agreedRetryOf: string | null = null,
+): PaymentRequest {
+  return {
+    protocolVersion: PROTOCOL_VERSION,
+    paymentType: "single",
+    network: { chainId, paymentTokenAddress, paymentVaultAddress },
+    quotes,
+    ...(agreedRetryOf === null ? {} : { retryOf: agreedRetryOf, retryConfirmed: true }),
+  };
 }
 
 /** SHA-256 of the sorted quote hashes. The gateway computes the same value. */
@@ -52,7 +64,7 @@ export function paymentId(quotes: readonly VerifiedStorageQuote[]): Promise<stri
   return sha256Hex(new TextEncoder().encode(hashes.join("")));
 }
 
-export function familyPayment({ gateway, onOutcome, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }: FamilyPaymentOptions): PaymentProvider {
+export function familyPayment({ gateway, onOutcome, retryOf = () => null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }: FamilyPaymentOptions): PaymentProvider {
   const fail = (outcome: FamilyPaymentError["outcome"]): never => {
     onOutcome(outcome);
     throw new FamilyPaymentError(outcome);
@@ -64,12 +76,11 @@ export function familyPayment({ gateway, onOutcome, sleep = (ms) => new Promise(
       try {
         return await gateway.pay(request);
       } catch (err) {
-        const problem = err instanceof GatewayError ? err.problem : undefined;
+        const problem = problemOf(err);
         if (problem?.kind === "refused") {
-          // After a lost reply the first request may have been paid, whatever this one says.
-          // A conflict means some of these quotes were paid for in another payment.
-          const unpaid = attempt === 0 && problem.code !== "payment_conflict";
-          return fail(unpaid ? { status: "refused", code: problem.code } : { status: "unknown" });
+          // After an unclear reply the first request may have been paid, whatever this one says.
+          if (attempt === 0 && paymentAfter(problem) === "unpaid") return fail({ status: "refused", code: problem.code });
+          if (!isTemporary(problem)) return fail({ status: "unknown" });
         }
         const delay = RETRY_DELAYS_MS[attempt];
         if (delay === undefined) return fail({ status: "unknown" });
@@ -93,10 +104,10 @@ export function familyPayment({ gateway, onOutcome, sleep = (ms) => new Promise(
       try {
         payment = await gateway.payment(id);
       } catch (err) {
-        const problem = err instanceof GatewayError ? err.problem : undefined;
-        if (problem?.kind === "not_found" && !submitted) return fail({ status: "not_found" });
-        // A brief loss of connection doesn't matter; anything else won't change by asking again.
-        if (problem?.kind !== "unavailable") return fail({ status: "unknown" });
+        const problem = problemOf(err);
+        if (problem?.kind === "not_found" && !submitted) return fail({ status: "not_found", paymentId: id });
+        // A brief fault doesn't matter; anything else won't change by asking again.
+        if (!isTemporary(problem)) return fail({ status: "unknown" });
       }
     }
     return fail({ status: "unknown" });
@@ -110,7 +121,7 @@ export function familyPayment({ gateway, onOutcome, sleep = (ms) => new Promise(
       const id = await paymentId(quotes);
       // Until the gateway says otherwise, so that nothing unexpected can look like "not paid".
       onOutcome({ status: "unknown" });
-      const sent = await send(paymentRequest(network, quotes));
+      const sent = await send(paymentRequest(network, quotes, retryOf(id)));
       const submission = createPaymentSubmission({ transactionHash: sent.transactionHash, totalAmount }, async () => {
         const { status, transactionHash } = await settle(id, totalAmount, sent);
         return status === "reverted"

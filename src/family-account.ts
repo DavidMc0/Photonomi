@@ -1,7 +1,7 @@
 /** The "Connected to …" line on the builder: connecting from a link, showing what's left, and disconnecting. */
 import { connectFamily, familyGateway, type FamilyGateway } from "./lib/family-gateway/client";
 import { forgetConnection, loadConnection, readConnectLink, saveConnection, type Connection } from "./lib/family-gateway/connection";
-import { GatewayError } from "./lib/family-gateway/errors";
+import { GatewayError, isTemporary } from "./lib/family-gateway/errors";
 import { formatMoney } from "./lib/family-gateway/money";
 import type { Member } from "./lib/family-gateway/protocol";
 import { memberMessage } from "./lib/family-gateway/upload";
@@ -44,7 +44,7 @@ async function connect(address: string, code: string): Promise<void> {
     use(connection);
     note(kept ? "" : "This browser won't remember your Family account after you close the page.");
   } catch (err) {
-    const used = err instanceof GatewayError && err.problem.kind === "refused";
+    const used = err instanceof GatewayError && err.problem.kind === "refused" && !isTemporary(err.problem);
     note(used ? "That link has expired or was already used. Open Photonomi from your gateway page again." : memberMessage(err));
   }
 }

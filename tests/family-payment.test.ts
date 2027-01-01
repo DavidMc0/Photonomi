@@ -87,6 +87,33 @@ describe("paying", () => {
   });
 });
 
+describe("retrying a payment that reverted", () => {
+  const retrying = (retryOf: string) =>
+    familyPayment({ gateway: familyGateway({ address: GATEWAY, token: "token-5678" }), onOutcome: (o) => outcomes.push(o), sleep: async () => {}, retryOf: () => retryOf });
+
+  it("names the failed payment and says the member agreed, on every repeat", async () => {
+    gateway.firstStatus = "reverted";
+    await expect(provider().pay(NETWORK, quotes(2), context)).rejects.toThrow(FamilyPaymentError);
+    const failed = await paymentId(quotes(2));
+    gateway.firstStatus = "confirmed";
+    gateway.loseReplies = 1;
+    gateway.calls.length = 0;
+    await retrying(failed).pay(NETWORK, quotes(2, 50, 1), context);
+    const posts = gateway.calls.filter((c) => c.method === "POST").map((c) => JSON.parse(c.body!));
+    expect(posts).toHaveLength(2);
+    for (const body of posts) expect(body).toMatchObject({ retryOf: failed, retryConfirmed: true });
+    expect(gateway.sent).toBe(2);
+  });
+
+  it("is refused by the gateway without both", async () => {
+    gateway.firstStatus = "reverted";
+    await expect(provider().pay(NETWORK, quotes(2), context)).rejects.toThrow();
+    await expect(provider().pay(NETWORK, quotes(2, 50, 1), context)).rejects.toThrow();
+    expect(outcomes.at(-1)).toEqual({ status: "unknown" });
+    expect(gateway.sent).toBe(1);
+  });
+});
+
 describe("payments that don't go through", () => {
   const outcomeOf = async (work: Promise<unknown>) => {
     const err: unknown = await work.then(() => null, (e: unknown) => e);
@@ -111,6 +138,40 @@ describe("payments that don't go through", () => {
   it("doesn't call a clash with an earlier payment unpaid", async () => {
     gateway.refusals.set("POST /v1/payments", { status: 409, code: "payment_conflict" });
     expect(await outcomeOf(provider().pay(NETWORK, quotes(1), context))).toEqual({ status: "unknown" });
+  });
+
+  it("knows nothing was paid when it asks too often, because the gateway stops those before reading them", async () => {
+    gateway.refusals.set("POST /v1/payments", { status: 429, code: "too_many_requests" });
+    expect(await outcomeOf(provider().pay(NETWORK, quotes(1), context))).toEqual({ status: "refused", code: "too_many_requests" });
+  });
+
+  it("repeats the request after an internal error, which may have come after paying", async () => {
+    gateway.breakAfterPaying = 1;
+    await provider().pay(NETWORK, quotes(1), context);
+    expect(gateway.sent).toBe(1);
+    expect(outcomes.at(-1)).toEqual({ status: "confirmed" });
+  });
+
+  it.each([
+    [500, "internal_error"],
+    [503, "service_unavailable"],
+  ])("never calls a payment unpaid after a %i", async (status, code) => {
+    gateway.refusals.set("POST /v1/payments", { status, code });
+    expect(await outcomeOf(provider().pay(NETWORK, quotes(1), context))).toEqual({ status: "unknown" });
+    expect(gateway.count("POST /v1/payments")).toBe(4);
+  });
+
+  it("still doesn't know after being told to slow down while repeating a request", async () => {
+    gateway.breakAfterPaying = 1;
+    const thenLimit = async () => void gateway.refusals.set("POST /v1/payments", { status: 429, code: "too_many_requests" });
+    expect(await outcomeOf(provider(thenLimit).pay(NETWORK, quotes(1), context))).toEqual({ status: "unknown" });
+  });
+
+  it("keeps checking a payment through the gateway's own temporary errors", async () => {
+    const id = await paymentId(quotes(1));
+    gateway.refusals.set(`GET /v1/payments/${id}`, { status: 500, code: "internal_error" });
+    const sleep = async () => void gateway.refusals.clear();
+    expect(await provider(sleep).pay(NETWORK, quotes(1), context)).toMatchObject({ totalAmount: "300" });
   });
 
   it("gives up as unknown when no reply ever comes", async () => {
@@ -161,14 +222,15 @@ describe("recovering", () => {
 
   it.each([
     ["a payment the gateway never got", "not_found", () => undefined],
-    ["a reverted payment", "reverted", () => void (gateway.statuses = ["reverted"])],
+    ["a reverted payment", "reverted", () => undefined],
     ["a gateway it can't reach", "unknown", () => void gateway.goOffline()],
   ])("rejects for %s", async (_, status, arrange) => {
-    if (status !== "not_found") await provider().pay(NETWORK, quotes(1), context);
+    if (status === "reverted") gateway.firstStatus = "reverted";
+    if (status !== "not_found") await provider().pay(NETWORK, quotes(1), context).catch(() => undefined);
     gateway.calls.length = 0;
     arrange();
     await expect(provider().recover!(NETWORK, quotes(1), {}, context)).rejects.toThrow(FamilyPaymentError);
-    expect(outcomes.at(-1)).toEqual({ status });
+    expect(outcomes.at(-1)).toEqual(status === "not_found" ? { status, paymentId: await paymentId(quotes(1)) } : { status });
     expect(gateway.calls.every((c) => c.method === "GET")).toBe(true);
   });
 });

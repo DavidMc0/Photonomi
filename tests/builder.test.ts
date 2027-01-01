@@ -323,6 +323,28 @@ describe("large albums paid for in groups", () => {
 });
 
 describe("when a payment goes wrong", () => {
+  it.each([
+    [500, "internal_error"],
+    [503, "service_unavailable"],
+  ])("doesn't say nothing was paid after a %i, and finds the payment when asked again", async (status, code) => {
+    await openConnected();
+    await startToFamilyPrice();
+    const real = gateway.fetch;
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      const reply = await real(input, init); // The payment is made, whatever the reply says.
+      return input.endsWith("/v1/payments") ? new Response(JSON.stringify({ code, message: "" }), { status }) : reply;
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    click("b-family-pay");
+    await vi.advanceTimersByTimeAsync(8000);
+    await reaches("error");
+    expect(text("b-error")).toMatch(/don't know yet/);
+    expect(el("b-retry").hidden).toBe(true);
+    click("b-resume");
+    await reaches("done");
+    expect(gateway.sent).toBe(1);
+  });
+
   it("offers a new price after a confirmed revert, reusing the encrypted album, and asks first", async () => {
     gateway.firstStatus = "reverted";
     await openConnected();
@@ -339,8 +361,13 @@ describe("when a payment goes wrong", () => {
     await reaches("quote");
     await vi.waitFor(() => expect(text("b-family-price")).toBe("£0.03"));
     expect(gateway.sent).toBe(1);
+    expect(text("b-family-detail")).toContain("This is a new price, because your last payment didn't go through");
     click("b-family-pay");
     await reaches("done");
+    const [failed, retried] = gateway.calls.filter((c) => `${c.method} ${c.path}` === "POST /v1/payments").map((c) => JSON.parse(c.body!));
+    expect(failed).not.toHaveProperty("retryOf");
+    expect(retried).toMatchObject({ retryOf: [...gateway.payments.keys()][0], retryConfirmed: true });
+    expect(text("b-account-text")).toContain("left");
     expect(sdk.uploads).toHaveLength(2);
     expect(sdk.uploads[1]!.blob).toBe(sdk.uploads[0]!.blob);
     expect(text("b-paid")).toContain("£0.03");

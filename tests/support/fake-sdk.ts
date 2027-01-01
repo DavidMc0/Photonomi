@@ -62,7 +62,7 @@ export class FakeSdk {
   #quotesFor(group: number) {
     let found = this.#quotes.get(group);
     if (!found) {
-      found = quotes(this.groups[group]!, 1000 * ++this.#quoted);
+      found = quotes(this.groups[group]!, 1000 * ++this.#quoted, 1000 * (group + 1));
       this.#quotes.set(group, found);
     }
     return found;

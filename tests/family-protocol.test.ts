@@ -15,7 +15,7 @@ describe("money", () => {
 describe("gateway replies", () => {
   it("reads well-formed replies, ignoring extra fields", () => {
     expect(parsePayment({ ...payment, extra: 1 })).toEqual(payment);
-    expect(parsePreview({ displayPrice: { currency: "GBP", minorUnits: 2 }, totalAmount: "300" })).toEqual({ currency: "GBP", minorUnits: 2 });
+    expect(parsePreview({ displayPrice: { currency: "GBP", minorUnits: 2 }, totalAmount: "300" })).toEqual({ price: { currency: "GBP", minorUnits: 2 }, retryOf: null });
     expect(parseMember({ gatewayName: "David's gateway", allowanceLeft: { currency: "GBP", minorUnits: 200 } })).toEqual({
       gatewayName: "David's gateway",
       allowanceLeft: { currency: "GBP", minorUnits: 200 },
@@ -39,6 +39,13 @@ describe("gateway replies", () => {
     for (const price of [{ currency: "GBP", minorUnits: 1.5 }, { currency: "GBP", minorUnits: -1 }, { currency: "EUR", minorUnits: 1 }, { currency: "GBP", minorUnits: "2" }, 2]) {
       expect(parsePreview({ displayPrice: price })).toBeNull();
     }
+  });
+
+  it("reads which failed payment a price would retry, and refuses one it can't read", () => {
+    const displayPrice = { currency: "GBP", minorUnits: 2 };
+    expect(parsePreview({ displayPrice, retryOf: payment.id })).toEqual({ price: displayPrice, retryOf: payment.id });
+    expect(parsePreview({ displayPrice, retryOf: null })).toEqual({ price: displayPrice, retryOf: null });
+    for (const retryOf of ["abc", 5, true, {}]) expect(parsePreview({ displayPrice, retryOf })).toBeNull();
   });
 
   it("refuses a token that can't go in a header", () => {

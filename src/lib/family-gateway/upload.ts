@@ -3,19 +3,34 @@ import type { ManualPaymentRequest, PaymentProvider } from "@withautonomi/ant-br
 import type { FamilyGateway } from "./client";
 import { GatewayError, problemText } from "./errors";
 import type { Money } from "./money";
-import { familyPayment, paymentRequest, type PaymentOutcome } from "./payment";
+import { familyPayment, paymentId, paymentRequest, type PaymentOutcome } from "./payment";
 import type { Member } from "./protocol";
 import { agree, askAgain, decide, newSpending, paymentFailed, type Offer, type Spending } from "./spending";
 
 export type PriceCheck =
   /** Within what the member already agreed to. */
   | { readonly action: "pay" }
-  | { readonly action: "ask"; readonly offer: Offer; readonly member: Member; /** The allowance covers the whole estimate. */ readonly affordable: boolean };
+  | Question;
+
+/** A price the member has to agree to before anything is paid. */
+export interface Question {
+  readonly action: "ask";
+  readonly offer: Offer;
+  readonly member: Member;
+  /** The allowance covers the whole estimate. */
+  readonly affordable: boolean;
+  /** The gateway's name for this payment. */
+  readonly paymentId: string;
+  /** The payment that failed, if this price is for trying it again. */
+  readonly retryOf: string | null;
+}
 
 export class FamilyUpload {
   readonly payment: PaymentProvider;
   #spending: Spending;
   #outcome: PaymentOutcome | null = null;
+  /** The last question the member said yes to. */
+  #agreed: Pick<Question, "paymentId" | "retryOf"> | null = null;
 
   constructor(
     private readonly gateway: FamilyGateway,
@@ -24,6 +39,7 @@ export class FamilyUpload {
     this.#spending = newSpending(albumBytes);
     this.payment = familyPayment({
       gateway,
+      retryOf: (id) => (this.#agreed?.paymentId === id ? this.#agreed.retryOf : null),
       onOutcome: (outcome) => {
         this.#outcome = outcome;
         if (outcome.status === "refused" || outcome.status === "reverted") this.#spending = paymentFailed(this.#spending);
@@ -43,8 +59,9 @@ export class FamilyUpload {
 
   /** Price the next group of quotes, and see whether it's already agreed. Spends nothing. */
   async check({ network, quotes }: Pick<ManualPaymentRequest, "network" | "quotes">): Promise<PriceCheck> {
-    const price = await this.gateway.preview(paymentRequest(network, quotes));
-    const decision = decide(this.#spending, price, quotes.length);
+    const { price, retryOf } = await this.gateway.preview(paymentRequest(network, quotes));
+    // Trying a failed payment again always needs a yes, even within what was already agreed.
+    const decision = decide(retryOf === null ? this.#spending : askAgain(this.#spending), price, quotes.length);
     if (decision.action === "pay") {
       this.#spending = decision.spending;
       return { action: "pay" };
@@ -53,11 +70,12 @@ export class FamilyUpload {
     const member = await this.gateway.me();
     const left = member.allowanceLeft;
     const affordable = left.currency !== offer.estimate.currency || offer.estimate.minorUnits - offer.paid.minorUnits <= left.minorUnits;
-    return { action: "ask", offer, member, affordable };
+    return { action: "ask", offer, member, affordable, paymentId: await paymentId(quotes), retryOf };
   }
 
-  agree(offer: Offer): void {
+  agree({ offer, paymentId, retryOf }: Question): void {
     this.#spending = agree(this.#spending, offer);
+    this.#agreed = { paymentId, retryOf };
   }
 
   /** Before resuming: nothing more is paid without asking. */

@@ -15,6 +15,18 @@ export interface PaymentRequest {
   readonly network: PaymentNetwork;
   /** The SDK's signed quotes, passed on unchanged. */
   readonly quotes: readonly VerifiedStorageQuote[];
+  /** The reverted payment this one replaces. Needed, with `retryConfirmed`, when the preview named one. */
+  readonly retryOf?: string;
+  /** The member has seen the new price and agreed to it. */
+  readonly retryConfirmed?: true;
+}
+
+/** Reply of `POST /v1/payments/preview`. */
+export interface Preview {
+  /** The price to show a member, gas included, rounded up by the gateway. */
+  readonly price: Money;
+  /** An earlier payment for the same data that reverted, so the member must agree before paying again. */
+  readonly retryOf: string | null;
 }
 
 export interface Capabilities {
@@ -52,12 +64,15 @@ const ERROR_CODES = [
   "gateway_low_funds",
   "bad_request",
   "payments_paused",
+  "too_many_requests",
+  "service_unavailable",
+  "internal_error",
 ] as const;
 export type GatewayErrorCode = (typeof ERROR_CODES)[number];
 
 const CURRENCIES: readonly Currency[] = ["GBP", "USD"];
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const matches = (v: unknown, pattern: RegExp): v is string => typeof v === "string" && pattern.test(v);
 
 export function parseCapabilities(reply: unknown): Capabilities | null {
@@ -66,6 +81,8 @@ export function parseCapabilities(reply: unknown): Capabilities | null {
   if (typeof protocolVersion !== "number" || !Array.isArray(paymentTypes)) return null;
   return { protocolVersion, paymentTypes: paymentTypes.filter((t) => typeof t === "string") };
 }
+
+export const isPaymentId = (v: unknown): v is string => matches(v, /^[0-9a-f]{64}$/);
 
 /** A token is opaque, but it has to be safe to send in a header. */
 export const isToken = (v: unknown): v is string => matches(v, /^[\x21-\x7e]{1,4096}$/);
@@ -82,16 +99,19 @@ export function parseMember(reply: unknown): Member | null {
   return { gatewayName, allowanceLeft };
 }
 
-/** The price to show a member, gas included, rounded up by the gateway. */
-export function parsePreview(reply: unknown): Money | null {
-  return isRecord(reply) ? parseMoney(reply.displayPrice) : null;
+export function parsePreview(reply: unknown): Preview | null {
+  if (!isRecord(reply)) return null;
+  const price = parseMoney(reply.displayPrice);
+  const retryOf = reply.retryOf ?? null;
+  // Ignoring one that can't be read would hide from the member that this is a second attempt.
+  return price && (retryOf === null || isPaymentId(retryOf)) ? { price, retryOf } : null;
 }
 
 export function parsePayment(reply: unknown): Payment | null {
   if (!isRecord(reply)) return null;
   const { id, transactionHash, totalAmount } = reply;
   const status = PAYMENT_STATUSES.find((s) => s === reply.status);
-  if (!status || !matches(id, /^[0-9a-f]{64}$/) || !matches(transactionHash, /^0x[0-9a-fA-F]{64}$/) || !matches(totalAmount, /^(0|[1-9]\d*)$/)) return null;
+  if (!status || !isPaymentId(id) || !matches(transactionHash, /^0x[0-9a-fA-F]{64}$/) || !matches(totalAmount, /^(0|[1-9]\d*)$/)) return null;
   return { id, status, transactionHash, totalAmount };
 }
 
@@ -101,7 +121,7 @@ export function parseErrorCode(reply: unknown): GatewayErrorCode | "unrecognised
   return ERROR_CODES.find((c) => c === reply.code) ?? "unrecognised";
 }
 
-function parseMoney(value: unknown): Money | null {
+export function parseMoney(value: unknown): Money | null {
   if (!isRecord(value)) return null;
   const { minorUnits } = value;
   const currency = CURRENCIES.find((c) => c === value.currency);

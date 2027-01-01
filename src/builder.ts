@@ -19,8 +19,7 @@ import { closeClient, describeError, getClient } from "./lib/client";
 import { importAlbumKey, newAlbumKey, SEGMENT_OVERHEAD } from "./lib/crypto";
 import { readExif, stripGps, type ExifInfo } from "./lib/exif";
 import { formatMoney, type Money } from "./lib/family-gateway/money";
-import type { Offer } from "./lib/family-gateway/spending";
-import { failureView, FamilyUpload, memberMessage } from "./lib/family-gateway/upload";
+import { failureView, FamilyUpload, memberMessage, type Question } from "./lib/family-gateway/upload";
 import { formatAnt, formatBytes } from "./lib/format";
 import { renderVersions } from "./lib/images";
 import { readProgress } from "./lib/progress";
@@ -285,7 +284,7 @@ let family: FamilyUpload | null = null;
 /** Who pays for this album. Fixed by its first payment. */
 let payer: "family" | "wallet" | null = null;
 /** The price on screen for the Family account, if it can be accepted. */
-let offer: Offer | null = null;
+let offer: Question | null = null;
 /** Starts the current album's upload from the beginning, with the same encrypted file. */
 let startUpload: Attempt | null = null;
 /** The album being uploaded: its key and summary, kept for resume. */
@@ -485,8 +484,8 @@ async function checkFamilyPrice(next: ManualPaymentRequest, upload: FamilyUpload
     if (check.action === "pay") return payFromFamily(next, upload);
     showFamilyQuote(next);
     showMember(check.member);
-    showOffer(check.offer);
-    if (check.affordable) offer = check.offer;
+    showOffer(check);
+    if (check.affordable) offer = check;
     else familyProblem(`This album could cost about ${formatMoney(check.offer.estimate)} in total, but you have ${formatMoney(check.member.allowanceLeft)} left. Try fewer photos, or ask the person who runs your Family account.`);
   } catch (err) {
     if (request !== next) return;
@@ -512,13 +511,14 @@ function showFamilyQuote(next: ManualPaymentRequest): void {
   setText(familyPayBtn, "Save album");
 }
 
-function showOffer({ price, paid, estimate, cap }: Offer): void {
+function showOffer({ offer: { price, paid, estimate, cap }, retryOf }: Question): void {
   const inParts = estimate.minorUnits > price.minorUnits;
   setText($("b-family-price"), `${inParts ? "About " : ""}${formatMoney(estimate)}`);
   const size = pending ? `${pending.photos} ${pending.photos === 1 ? "photo" : "photos"}, ${formatBytes(pending.size)}.` : "";
   const limit = inParts ? ` Large albums are paid for in parts, so this is an estimate. It won't go over ${formatMoney(cap)} without asking you again.` : "";
   const already = paid.minorUnits > 0 ? ` ${alreadyPaidText(paid)}` : "";
-  setText($("b-family-detail"), size + limit + already);
+  const retry = retryOf ? " This is a new price, because your last payment didn't go through and nothing was taken for it." : "";
+  setText($("b-family-detail"), size + limit + already + retry);
   $("b-family-problem").hidden = true;
 }
 
