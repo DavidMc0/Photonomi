@@ -108,6 +108,8 @@ export function familyPayment({ gateway, onOutcome, sleep = (ms) => new Promise(
       context.signal?.throwIfAborted();
       const totalAmount = quoteTotal(quotes);
       const id = await paymentId(quotes);
+      // Until the gateway says otherwise, so that nothing unexpected can look like "not paid".
+      onOutcome({ status: "unknown" });
       const sent = await send(paymentRequest(network, quotes));
       const submission = createPaymentSubmission({ transactionHash: sent.transactionHash, totalAmount }, async () => {
         const { status, transactionHash } = await settle(id, totalAmount, sent);

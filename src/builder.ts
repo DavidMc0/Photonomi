@@ -12,11 +12,15 @@ import {
   type UploadRecovery,
   type UploadResult,
 } from "@withautonomi/ant-browser-sdk";
-import { buildAlbumFile, HEADER_BYTES, linkFragment, planPayment, type PhotoInput, type PaymentPlan } from "./lib/album";
+import { familyAccount, refreshMember, rememberSaved, showMember, startFamilyAccount } from "./family-account";
+import { buildAlbumFile, HEADER_BYTES, linkFragment, planPayment, planSinglePayment, type PhotoInput, type PaymentPlan } from "./lib/album";
 import { toBase64Url } from "./lib/bytes";
 import { closeClient, describeError, getClient } from "./lib/client";
 import { importAlbumKey, newAlbumKey, SEGMENT_OVERHEAD } from "./lib/crypto";
 import { readExif, stripGps, type ExifInfo } from "./lib/exif";
+import { formatMoney, type Money } from "./lib/family-gateway/money";
+import type { Offer } from "./lib/family-gateway/spending";
+import { failureView, FamilyUpload, memberMessage } from "./lib/family-gateway/upload";
 import { formatAnt, formatBytes } from "./lib/format";
 import { renderVersions } from "./lib/images";
 import { readProgress } from "./lib/progress";
@@ -217,7 +221,7 @@ function renderTotals(): void {
   $("b-summary").hidden = photos.length === 0;
   if (!photos.length) return;
   const sizes = albumBytes();
-  const plan = planPayment(sizes.total);
+  const plan = planFor(sizes.total);
   const rows: [string, string][] = [
     ["Photos", String(photos.length)],
     ["Thumbnails", formatBytes(sizes.thumbs)],
@@ -250,8 +254,12 @@ function originalsText(bytes: number): string {
   return kept === photos.length ? formatBytes(bytes) : `${kept} of ${photos.length} photos, ${formatBytes(bytes)}`;
 }
 
+/** A Family account only makes single payments, and the choice is fixed before the price is known. */
+const planFor = (bytes: number): PaymentPlan => (familyAccount() ? planSinglePayment(bytes) : planPayment(bytes));
+
 function planText(plan: PaymentPlan): string {
   const spare = plan.spareBytes >= 1_000_000 ? ` You can add about ${formatBytes(plan.spareBytes, { compact: true })} more without paying for more storage.` : "";
+  if (familyAccount()) return spare.trim();
   if (plan.mode === "merkle") {
     return `Stored as about ${plan.chunks} chunks in one batch payment, billed as ${plan.billed}.${spare}`;
   }
@@ -272,6 +280,14 @@ let request: ManualPaymentRequest | null = null;
 let controller: AbortController | null = null;
 let recovery: UploadRecovery | null = null;
 let paying = false;
+/** Set while an album started with a Family account connected is being saved. */
+let family: FamilyUpload | null = null;
+/** Who pays for this album. Fixed by its first payment. */
+let payer: "family" | "wallet" | null = null;
+/** The price on screen for the Family account, if it can be accepted. */
+let offer: Offer | null = null;
+/** Starts the current album's upload from the beginning, with the same encrypted file. */
+let startUpload: Attempt | null = null;
 /** The album being uploaded: its key and summary, kept for resume. */
 let pending: { key: Uint8Array<ArrayBuffer>; title: string; credit: string; photos: number; size: number; plan: PaymentPlan } | null = null;
 
@@ -327,11 +343,14 @@ async function start(): Promise<void> {
       },
       credit,
     );
-    const plan = planPayment(blob.size);
+    const plan = planFor(blob.size);
+    const account = familyAccount();
+    family = account && new FamilyUpload(account.gateway, blob.size);
+    payer = null;
     pending = { key: rawKey, title, credit, photos: photos.length, size: blob.size, plan };
-    await upload((client, options) =>
-      client.upload(blob, { ...options, visibility: "public", name: "album.photonomi", contentType: "application/octet-stream", paymentMode: plan.mode }),
-    );
+    startUpload = (client, options) =>
+      client.upload(blob, { ...options, visibility: "public", name: "album.photonomi", contentType: "application/octet-stream", paymentMode: plan.mode });
+    await upload(startUpload);
   } catch (err) {
     fail(err);
   }
@@ -343,10 +362,15 @@ type Attempt = (client: Awaited<ReturnType<typeof getClient>>, options: AttemptO
 async function upload(attempt: Attempt): Promise<void> {
   controller ??= new AbortController();
   const { signal } = controller;
-  paying = false;
+  // Once a Family payment may have been made, cancelling would lose track of it.
+  paying = Boolean(family?.outcome);
   request = null;
   showBusy("Connecting to Autonomi…");
-  const payment = createManualPaymentProvider({ onRequest: (next) => showQuote(next) });
+  const payment = createManualPaymentProvider({
+    // Lets a resumed upload look up a payment already made. It's never used to pay without asking.
+    ...(family && payer === "family" ? { payment: family.payment } : {}),
+    onRequest: (next) => (family && payer !== "wallet" ? checkFamilyPrice(next, family) : showQuote(next)),
+  });
   try {
     const client = await getClient();
     signal.throwIfAborted();
@@ -368,7 +392,20 @@ function fail(err: unknown): void {
   if (info.cancelled) {
     void recovery?.discard().catch(() => undefined);
     recovery = null;
+    forgetUpload();
     setState("build");
+    return;
+  }
+  if (family && payer !== "wallet") {
+    // The details are full of terms members never see, so they only go to the console.
+    console.warn("Family account upload stopped:", err);
+    const view = failureView(family.outcome, info);
+    const canResume = recovery !== null && (view.next === "resume" || view.next === "check");
+    showError(view.text, canResume);
+    if (view.next === "check") setText($("b-resume"), "Check again");
+    // With nothing to resume, such as when the network couldn't be reached, start again instead.
+    $("b-retry").hidden = !(view.next === "new-price" || (view.next === "resume" && !canResume));
+    $("b-back").hidden = !view.canLeave;
     return;
   }
   let text = `${info.message} (${info.code})`;
@@ -387,6 +424,16 @@ $("b-quote-cancel").addEventListener("click", cancel);
 function onProgress(e: ProgressEvent): void {
   if (e.status !== "running" || root.dataset.state === "quote") return;
   const view = readProgress(e);
+  if (family && payer !== "wallet") {
+    const plain: Partial<Record<string, string>> = {
+      lookup: "Getting the price. This can take a minute or two…",
+      preparing: "Getting the price. This can take a minute or two…",
+      staging: "Preparing the album…",
+      uploading: "Saving your album…",
+    };
+    updateBusy(plain[e.phase ?? ""] ?? $("b-status").textContent ?? "", "", view.fraction);
+    return;
+  }
   const status: Partial<Record<string, string>> = {
     initializing: "Connecting to Autonomi…",
     connecting: "Connecting to Autonomi…",
@@ -412,6 +459,104 @@ function showQuote(next: ManualPaymentRequest): void {
   setState("quote");
 }
 
+// ------------------------------------------------------------------ paying from a Family account
+
+const payerChoice = $<HTMLFieldSetElement>("b-payer");
+const familyPayBtn = $<HTMLButtonElement>("b-family-pay");
+
+const choosePayer = (choice: "family" | "wallet"): void => {
+  $("b-family").hidden = choice !== "family";
+  $("b-wallet").hidden = choice !== "wallet";
+};
+for (const radio of payerChoice.querySelectorAll<HTMLInputElement>("input")) {
+  radio.addEventListener("change", () => choosePayer(radio.value === "wallet" ? "wallet" : "family"));
+}
+
+/** Price the next payment. Pay straight away if it's within what was agreed; otherwise ask. */
+async function checkFamilyPrice(next: ManualPaymentRequest, upload: FamilyUpload): Promise<void> {
+  request = next;
+  offer = null;
+  // The first price offers both ways to pay. Later ones only interrupt if there's something to ask.
+  if (payer === null) showFamilyQuote(next);
+  familyPayBtn.disabled = true;
+  try {
+    const check = await upload.check(next);
+    if (request !== next || next.status !== "pending") return;
+    if (check.action === "pay") return payFromFamily(next, upload);
+    showFamilyQuote(next);
+    showMember(check.member);
+    showOffer(check.offer);
+    if (check.affordable) offer = check.offer;
+    else familyProblem(`This album could cost about ${formatMoney(check.offer.estimate)} in total, but you have ${formatMoney(check.member.allowanceLeft)} left. Try fewer photos, or ask the person who runs your Family account.`);
+  } catch (err) {
+    if (request !== next) return;
+    showFamilyQuote(next);
+    setText($("b-family-price"), "not available");
+    familyProblem(memberMessage(err));
+  }
+  setText(familyPayBtn, offer ? "Save album" : "Check again");
+  familyPayBtn.disabled = false;
+}
+
+function showFamilyQuote(next: ManualPaymentRequest): void {
+  if (root.dataset.state === "quote") return;
+  showQuote(next);
+  paying = false;
+  payerChoice.hidden = payer !== null;
+  payerChoice.querySelector<HTMLInputElement>('input[value="family"]')!.checked = true;
+  choosePayer("family");
+  $("b-family-warning").hidden = familyAccount()?.connection.savedBefore ?? false;
+  $("b-family-problem").hidden = true;
+  setText($("b-family-price"), "checking…");
+  setText($("b-family-detail"), family?.paid ? alreadyPaidText(family.paid) : "");
+  setText(familyPayBtn, "Save album");
+}
+
+function showOffer({ price, paid, estimate, cap }: Offer): void {
+  const inParts = estimate.minorUnits > price.minorUnits;
+  setText($("b-family-price"), `${inParts ? "About " : ""}${formatMoney(estimate)}`);
+  const size = pending ? `${pending.photos} ${pending.photos === 1 ? "photo" : "photos"}, ${formatBytes(pending.size)}.` : "";
+  const limit = inParts ? ` Large albums are paid for in parts, so this is an estimate. It won't go over ${formatMoney(cap)} without asking you again.` : "";
+  const already = paid.minorUnits > 0 ? ` ${alreadyPaidText(paid)}` : "";
+  setText($("b-family-detail"), size + limit + already);
+  $("b-family-problem").hidden = true;
+}
+
+const alreadyPaidText = (paid: Money): string => `${formatMoney(paid)} of this has already been paid, and can't be refunded if you cancel.`;
+
+function familyProblem(text: string): void {
+  setText($("b-family-problem"), text);
+  $("b-family-problem").hidden = false;
+}
+
+familyPayBtn.addEventListener("click", () => {
+  if (!request || !family || request.status !== "pending") return;
+  if (!offer) return void checkFamilyPrice(request, family);
+  family.agree(offer);
+  payFromFamily(request, family);
+});
+
+function payFromFamily(next: ManualPaymentRequest, upload: FamilyUpload): void {
+  payer = "family";
+  paying = true;
+  request = null;
+  offer = null;
+  showBusy("Paying from your Family account…");
+  next.pay(upload.payment).catch(() => undefined);
+}
+
+$("b-retry").addEventListener("click", () => {
+  if (!startUpload || !family) return;
+  // The old attempt keeps its failed payment's quotes, so a new price needs a new upload.
+  // Only offered once that payment has definitely failed.
+  void recovery?.discard().catch(() => undefined);
+  recovery = null;
+  family.startAgain();
+  if (!family.paid) payer = null;
+  closeClient();
+  void upload(startUpload);
+});
+
 payBtn.addEventListener("click", () => void pay());
 
 async function pay(): Promise<void> {
@@ -429,6 +574,7 @@ async function pay(): Promise<void> {
     if (funds.eth === 0n) throw new w.WalletProblem(`Wallet ${who} has no ETH on Arbitrum One for the network fee. Add a little and click Pay again.`);
     if (req.status !== "pending") return;
     paying = true;
+    payer = "wallet";
     request = null;
     showBusy("Approve the ANT amount in your wallet…");
     req.pay(w.walletPayment()).catch(() => undefined);
@@ -448,13 +594,23 @@ $("b-resume").addEventListener("click", () => {
   // every seed in its failed-connection cache and give up at once. Recovery
   // handles survive close() and resume on a new client in the same page.
   closeClient();
+  family?.askAgain();
   void upload((client, options) => client.resumeUpload(retained, options));
 });
 $("b-back").addEventListener("click", () => {
   void recovery?.discard().catch(() => undefined);
   recovery = null;
+  forgetUpload();
   setState("build");
 });
+
+/** Let go of the encrypted album and its Family payments, once there's no going back to them. */
+function forgetUpload(): void {
+  family = null;
+  payer = null;
+  offer = null;
+  startUpload = null;
+}
 
 // ------------------------------------------------------------------ done
 
@@ -469,14 +625,23 @@ function finished(result: Result): void {
   lastRecovery = { title: pending.title, ...(pending.credit ? { credit: pending.credit } : {}), link, address, key: toBase64Url(pending.key), created: album.date };
   $<HTMLInputElement>("b-link").value = link;
   $<HTMLAnchorElement>("b-open").href = link;
+  const byFamily = payer === "wallet" ? null : family;
   setText(
     $("b-paid"),
-    result.storageCostAtto === "0" ? "Already on the network, so there was nothing to pay." : `Paid ${formatAnt(result.storageCostAtto)} for storage (${result.paymentMode} payment, ${result.records} records).`,
+    byFamily ? familyPaidText(byFamily.paid) : result.storageCostAtto === "0" ? "Already on the network, so there was nothing to pay." : `Paid ${formatAnt(result.storageCostAtto)} for storage (${result.paymentMode} payment, ${result.records} records).`,
   );
   pending = null;
+  forgetUpload();
   renderHistory();
   setState("done");
+  if (byFamily) {
+    rememberSaved();
+    void refreshMember();
+  }
 }
+
+const familyPaidText = (paid: Money | null): string =>
+  paid ? `Paid about ${formatMoney(paid)} from your Family account.` : "This album was already saved, so there was nothing to pay.";
 
 bindCopy($<HTMLButtonElement>("b-copy"), () => $<HTMLInputElement>("b-link").value);
 
@@ -545,9 +710,13 @@ function updateBusy(status: string, detail: string, fraction: number | undefined
 function showError(message: string, canResume: boolean): void {
   setText($("b-error"), message);
   $("b-resume").hidden = !canResume;
+  setText($("b-resume"), "Resume upload");
+  $("b-retry").hidden = true;
+  $("b-back").hidden = false;
   setState("error");
 }
 
 renderHistory();
 render();
 setState("build");
+void startFamilyAccount(render);

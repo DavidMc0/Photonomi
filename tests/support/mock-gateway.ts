@@ -31,6 +31,8 @@ export class MockGateway {
   paymentTypes: string[] = ["single"];
   /** Status each GET returns in turn for a payment; the last one sticks. */
   statuses: PaymentStatus[] = ["confirmed"];
+  /** Status a new payment has in the reply to POST. */
+  firstStatus: PaymentStatus = "submitted";
   /** Hash a confirmed payment ends up with, when a replacement transaction was used. */
   replacementHash: string | undefined;
   /** Take this many payments but drop the reply, as if the connection was lost. */
@@ -103,7 +105,7 @@ export class MockGateway {
     if (!payment) {
       this.allowancePence -= this.#price();
       this.sent++;
-      payment = { id, status: "submitted", transactionHash: `0x${String(this.sent).padStart(64, "0")}`, totalAmount: total(body) };
+      payment = { id, status: this.firstStatus, transactionHash: `0x${String(this.sent).padStart(64, "0")}`, totalAmount: total(body) };
       this.payments.set(id, payment);
     }
     if (this.loseReplies > 0) {

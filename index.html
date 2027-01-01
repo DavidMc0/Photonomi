@@ -22,6 +22,13 @@
       </header>
 
       <section id="b" class="card" data-state="build">
+        <!-- Family account: only shown once this browser is connected to a Family Gateway -->
+        <div id="b-account" class="account small" hidden>
+          <span id="b-account-text"></span>
+          <button id="b-disconnect" type="button" class="secondary small-button" data-show="build done">Disconnect</button>
+        </div>
+        <p id="b-account-note" class="muted small" role="status" hidden></p>
+
         <!-- Build: add photos, choose options, see the size -->
         <div data-show="build">
           <div class="fields">
@@ -61,11 +68,25 @@
 
         <!-- Quote: the network's price, then pay -->
         <div data-show="quote">
-          <p class="status">Storage price: <strong id="b-price"></strong></p>
-          <p id="b-price-detail" class="muted small"></p>
-          <p class="muted small">Paid once, from your wallet, in ANT on Arbitrum One. Your wallet will usually ask twice: first to approve the amount, then to pay. Viewing the album is free.</p>
-          <p id="b-problem" class="problem" hidden></p>
-          <button id="b-pay" type="button">Connect wallet &amp; pay</button>
+          <fieldset id="b-payer" class="options" hidden>
+            <legend>Pay with</legend>
+            <label><input type="radio" name="b-payer" value="family" checked /> Family account</label>
+            <label><input type="radio" name="b-payer" value="wallet" /> Own wallet</label>
+          </fieldset>
+          <div id="b-family" hidden>
+            <p class="status">Price: <strong id="b-family-price"></strong></p>
+            <p id="b-family-detail" class="muted small"></p>
+            <p id="b-family-warning">Saved albums can't be deleted. Anyone with the album link can view them.</p>
+            <p id="b-family-problem" class="problem" hidden></p>
+            <button id="b-family-pay" type="button">Save album</button>
+          </div>
+          <div id="b-wallet">
+            <p class="status">Storage price: <strong id="b-price"></strong></p>
+            <p id="b-price-detail" class="muted small"></p>
+            <p class="muted small">Paid once, from your wallet, in ANT on Arbitrum One. Your wallet will usually ask twice: first to approve the amount, then to pay. Viewing the album is free.</p>
+            <p id="b-problem" class="problem" hidden></p>
+            <button id="b-pay" type="button">Connect wallet &amp; pay</button>
+          </div>
           <button id="b-quote-cancel" type="button" class="secondary">Cancel</button>
         </div>
 
@@ -90,6 +111,7 @@
         <div data-show="error">
           <p id="b-error" class="problem"></p>
           <button id="b-resume" type="button" hidden>Resume upload</button>
+          <button id="b-retry" type="button" hidden>Get a new price</button>
           <button id="b-back" type="button" class="secondary">Back to the album</button>
         </div>
       </section>

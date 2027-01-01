@@ -39,7 +39,7 @@ describe("paying", () => {
     expect(receipt).toEqual({ transactionHash: `0x${"1".padStart(64, "0")}`, totalAmount: "900" });
     const sent = gateway.calls.find((c) => c.method === "POST")!;
     expect(JSON.parse(sent.body!)).toEqual({ protocolVersion: 1, paymentType: "single", network: NETWORK, quotes: q });
-    expect(outcomes).toEqual([{ status: "confirmed" }]);
+    expect(outcomes).toEqual([{ status: "unknown" }, { status: "confirmed" }]);
   });
 
   it("reports the hash, and waits for the SDK to save it, before checking the payment", async () => {
@@ -142,6 +142,12 @@ describe("payments that don't go through", () => {
     });
     expect(await outcomeOf(provider().pay(NETWORK, quotes(1), context))).toEqual({ status: "unknown" });
     expect(submissions).toHaveLength(1);
+  });
+
+  it("counts as unknown from the moment it's sent, even if something unexpected goes wrong", async () => {
+    const broken = { ...context, submitted: () => { throw new Error("journal refused it"); } };
+    await expect(provider().pay(NETWORK, quotes(1), broken)).rejects.toThrow("journal refused it");
+    expect(outcomes).toEqual([{ status: "unknown" }]);
   });
 });
 
